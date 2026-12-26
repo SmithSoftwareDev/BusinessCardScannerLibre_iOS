@@ -1,0 +1,53 @@
+name: Phase 0B simulator qualification
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - qualification/phase-0b-native
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase-0b-native
+  cancel-in-progress: false
+
+jobs:
+  simulator:
+    if: >-
+      github.repository == 'SmithSoftwareDev/BusinessCardScannerLibre_iOS' &&
+      github.repository_id == '1512076639' &&
+      github.repository_owner_id == '371015829' &&
+      github.event.repository.visibility == 'public' &&
+      github.ref == 'refs/heads/qualification/phase-0b-native' &&
+      github.run_attempt == '1' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && github.event.created == true &&
+         github.event.deleted == false && github.event.forced == false &&
+         github.event.before == '0000000000000000000000000000000000000000' &&
+         github.event.after == github.sha))
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify source and run disposable simulator probes
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = macOS
+          test "$RUNNER_ARCH" = ARM64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          changes=$(git status --porcelain --untracked-files=all --ignored)
+          test -z "$changes"
+          git show -s --format='Clean commit %H tree %T' HEAD
+          git rev-parse HEAD:Qualification/Phase0B
+          cd Qualification/Phase0B
+          shasum -a 256 NATIVE_SHA256SUMS
+          shasum -a 256 --check --status NATIVE_SHA256SUMS
+          python3 -B ci/qualify.py

@@ -1,0 +1,399 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 56;
+	objects = {
+		B05C0000000000000000000A = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				SDKROOT = iphonesimulator;
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGNING_REQUIRED = NO;
+				CODE_SIGN_IDENTITY = "";
+				CODE_SIGN_STYLE = Manual;
+				DEVELOPMENT_TEAM = "";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 6.0;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				ENABLE_TESTABILITY = YES;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				CLANG_ENABLE_MODULES = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+			};
+		};
+		B05C0000000000000000000B = {
+			isa = XCConfigurationList;
+			buildConfigurations = (B05C0000000000000000000A, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B05C00000000000000000014 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = RouteAProbe.swift;
+			sourceTree = "<group>";
+		};
+		B05C00000000000000000015 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = EmptyHost.swift;
+			sourceTree = "<group>";
+		};
+		B05C00000000000000000016 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = QualificationTests.swift;
+			sourceTree = "<group>";
+		};
+		B05C00000000000000000017 = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = D01.bin;
+			sourceTree = "<group>";
+		};
+		B05C00000000000000000018 = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "D08-back.bin";
+			sourceTree = "<group>";
+		};
+		B05C00000000000000000019 = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "orientation-1.bin";
+			sourceTree = "<group>";
+		};
+		B05C0000000000000000001A = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "orientation-2.bin";
+			sourceTree = "<group>";
+		};
+		B05C0000000000000000001B = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "orientation-3.bin";
+			sourceTree = "<group>";
+		};
+		B05C0000000000000000001C = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "orientation-4.bin";
+			sourceTree = "<group>";
+		};
+		B05C0000000000000000001D = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "orientation-5.bin";
+			sourceTree = "<group>";
+		};
+		B05C0000000000000000001E = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "orientation-6.bin";
+			sourceTree = "<group>";
+		};
+		B05C0000000000000000001F = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "orientation-7.bin";
+			sourceTree = "<group>";
+		};
+		B05C00000000000000000020 = {
+			isa = PBXFileReference;
+			lastKnownFileType = file;
+			path = "orientation-8.bin";
+			sourceTree = "<group>";
+		};
+		B05C00000000000000000003 = {
+			isa = PBXGroup;
+			path = next_native;
+			children = (B05C00000000000000000014, B05C00000000000000000015, B05C00000000000000000016, B05C00000000000000000017, B05C00000000000000000018, B05C00000000000000000019, B05C0000000000000000001A, B05C0000000000000000001B, B05C0000000000000000001C, B05C0000000000000000001D, B05C0000000000000000001E, B05C0000000000000000001F, B05C00000000000000000020, );
+			sourceTree = "<group>";
+		};
+		B05C00000000000000000066 = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = org.example.bcsl0b.routea;
+				GENERATE_INFOPLIST_FILE = YES;
+				VERSIONING_SYSTEM = "";
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.1;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				INFOPLIST_KEY_NSContactsUsageDescription = "Open the new-contact editor for one fictional contact you review.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "BCSL Trial";
+			};
+		};
+		B05C00000000000000000067 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (B05C00000000000000000066, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B05C00000000000000000065 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = RouteA.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		B05C0000000000000000006E = {
+			isa = PBXBuildFile;
+			fileRef = B05C00000000000000000014;
+		};
+		B05C00000000000000000068 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (B05C0000000000000000006E, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B05C00000000000000000069 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B05C0000000000000000006A = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B05C00000000000000000064 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B05C00000000000000000067;
+			buildPhases = (B05C00000000000000000068, B05C00000000000000000069, B05C0000000000000000006A, );
+			buildRules = ();
+			dependencies = ();
+			name = RouteA;
+			productName = RouteA;
+			productReference = B05C00000000000000000065;
+			productType = "com.apple.product-type.application";
+		};
+		B05C000000000000000000CA = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = org.example.bcsl0b.smokehost;
+				GENERATE_INFOPLIST_FILE = YES;
+				VERSIONING_SYSTEM = "";
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.1;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				INFOPLIST_KEY_NSContactsUsageDescription = "Test fictional vCard serialization. No contact lookup is required.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "BCSL Tests";
+			};
+		};
+		B05C000000000000000000CB = {
+			isa = XCConfigurationList;
+			buildConfigurations = (B05C000000000000000000CA, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B05C000000000000000000C9 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.application;
+			includeInIndex = 0;
+			path = SmokeHost.app;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		B05C000000000000000000D2 = {
+			isa = PBXBuildFile;
+			fileRef = B05C00000000000000000015;
+		};
+		B05C000000000000000000CC = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (B05C000000000000000000D2, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B05C000000000000000000CD = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B05C000000000000000000CE = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B05C000000000000000000C8 = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B05C000000000000000000CB;
+			buildPhases = (B05C000000000000000000CC, B05C000000000000000000CD, B05C000000000000000000CE, );
+			buildRules = ();
+			dependencies = ();
+			name = SmokeHost;
+			productName = SmokeHost;
+			productReference = B05C000000000000000000C9;
+			productType = "com.apple.product-type.application";
+		};
+		B05C0000000000000000012E = {
+			isa = XCBuildConfiguration;
+			name = Debug;
+			buildSettings = {
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = org.example.bcsl0b.qualificationtests;
+				GENERATE_INFOPLIST_FILE = YES;
+				VERSIONING_SYSTEM = "";
+				CURRENT_PROJECT_VERSION = 1;
+				MARKETING_VERSION = 0.1;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @loader_path/Frameworks";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/SmokeHost.app/SmokeHost";
+				BUNDLE_LOADER = "$(TEST_HOST)";
+			};
+		};
+		B05C0000000000000000012F = {
+			isa = XCConfigurationList;
+			buildConfigurations = (B05C0000000000000000012E, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B05C0000000000000000012D = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = QualificationTests.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		B05C00000000000000000136 = {
+			isa = PBXBuildFile;
+			fileRef = B05C00000000000000000016;
+		};
+		B05C00000000000000000137 = {
+			isa = PBXBuildFile;
+			fileRef = B05C00000000000000000017;
+		};
+		B05C00000000000000000138 = {
+			isa = PBXBuildFile;
+			fileRef = B05C00000000000000000018;
+		};
+		B05C00000000000000000139 = {
+			isa = PBXBuildFile;
+			fileRef = B05C00000000000000000019;
+		};
+		B05C0000000000000000013A = {
+			isa = PBXBuildFile;
+			fileRef = B05C0000000000000000001A;
+		};
+		B05C0000000000000000013B = {
+			isa = PBXBuildFile;
+			fileRef = B05C0000000000000000001B;
+		};
+		B05C0000000000000000013C = {
+			isa = PBXBuildFile;
+			fileRef = B05C0000000000000000001C;
+		};
+		B05C0000000000000000013D = {
+			isa = PBXBuildFile;
+			fileRef = B05C0000000000000000001D;
+		};
+		B05C0000000000000000013E = {
+			isa = PBXBuildFile;
+			fileRef = B05C0000000000000000001E;
+		};
+		B05C0000000000000000013F = {
+			isa = PBXBuildFile;
+			fileRef = B05C0000000000000000001F;
+		};
+		B05C00000000000000000140 = {
+			isa = PBXBuildFile;
+			fileRef = B05C00000000000000000020;
+		};
+		B05C00000000000000000130 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (B05C00000000000000000136, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B05C00000000000000000131 = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = ();
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B05C00000000000000000132 = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (B05C00000000000000000137, B05C00000000000000000138, B05C00000000000000000139, B05C0000000000000000013A, B05C0000000000000000013B, B05C0000000000000000013C, B05C0000000000000000013D, B05C0000000000000000013E, B05C0000000000000000013F, B05C00000000000000000140, );
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B05C000000000000000001F4 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = B05C00000000000000000001;
+			proxyType = 1;
+			remoteGlobalIDString = B05C000000000000000000C8;
+			remoteInfo = SmokeHost;
+		};
+		B05C000000000000000001F5 = {
+			isa = PBXTargetDependency;
+			target = B05C000000000000000000C8;
+			targetProxy = B05C000000000000000001F4;
+		};
+		B05C0000000000000000012C = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B05C0000000000000000012F;
+			buildPhases = (B05C00000000000000000130, B05C00000000000000000131, B05C00000000000000000132, );
+			buildRules = ();
+			dependencies = (B05C000000000000000001F5, );
+			name = QualificationTests;
+			productName = QualificationTests;
+			productReference = B05C0000000000000000012D;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		B05C00000000000000000004 = {
+			isa = PBXGroup;
+			name = Products;
+			children = (B05C00000000000000000065, B05C000000000000000000C9, B05C0000000000000000012D, );
+			sourceTree = "<group>";
+		};
+		B05C00000000000000000002 = {
+			isa = PBXGroup;
+			children = (B05C00000000000000000003, B05C00000000000000000004, );
+			sourceTree = "<group>";
+		};
+		B05C00000000000000000001 = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = NO;
+				TargetAttributes = {
+					B05C0000000000000000012C = {
+						TestTargetID = B05C000000000000000000C8;
+					};
+				};
+			};
+			buildConfigurationList = B05C0000000000000000000B;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			knownRegions = (en, Base, );
+			hasScannedForEncodings = 0;
+			mainGroup = B05C00000000000000000002;
+			productRefGroup = B05C00000000000000000004;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (B05C00000000000000000064, B05C000000000000000000C8, B05C0000000000000000012C, );
+		};
+	};
+	rootObject = B05C00000000000000000001;
+}

@@ -1,0 +1,47 @@
+{
+  "arm": "A04",
+  "case": "B08",
+  "action": "edit-save",
+  "unchanged_sentinel": {
+    "givenName": "Sentinel",
+    "familyName": "Finch",
+    "email": "sentinel@example.org",
+    "workPhone": "+1 225 555 0100"
+  },
+  "sentinel_note": "Keep the observed S00 email label. The original protocol prescribes the work label for the phone.",
+  "S01_handoff": {
+    "givenName": "Mira",
+    "familyName": "Vale",
+    "organizationName": "Cypress Example Works",
+    "jobTitle": "Project Lead",
+    "departmentName": "Design",
+    "workPhone": "+1 225 555 0101",
+    "mobilePhone": "+1 225 555 0102",
+    "workEmail": "bcs-b02-a04@example.org",
+    "workURL": "https://example.org/Mira"
+  },
+  "S01_in_editor": {
+    "givenName": "Mira",
+    "familyName": "Vale",
+    "organizationName": "Cypress Example Works",
+    "jobTitle": "Studio Lead",
+    "departmentName": "Design",
+    "workPhone": "+1 225 555 0101",
+    "mobilePhone": "+1 225 555 0109",
+    "workEmail": "bcs-b02-a04@example.org",
+    "workURL": "https://example.org/Mira"
+  },
+  "expected_new_records": [
+    {
+      "givenName": "Mira",
+      "familyName": "Vale",
+      "organizationName": "Cypress Example Works",
+      "jobTitle": "Studio Lead",
+      "departmentName": "Design",
+      "workPhone": "+1 225 555 0101",
+      "mobilePhone": "+1 225 555 0109",
+      "workEmail": "bcs-b02-a04@example.org",
+      "workURL": "https://example.org/Mira"
+    }
+  ]
+}

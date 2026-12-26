@@ -1,0 +1,321 @@
+[
+  {
+    "file": "D01.png",
+    "kind": "calibration",
+    "design": "plain high contrast",
+    "truth": [
+      "Mira Vale",
+      "Cypress Example Works",
+      "Project Lead",
+      "Design",
+      "Work: +1 225 555 0101",
+      "Mobile: +1 225 555 0102",
+      "mira@example.org",
+      "https://example.org/Mira"
+    ],
+    "dimensions": [
+      1050,
+      600
+    ],
+    "sha256": "29a2d9b85f8c5468f2cc8d287abc49424c7c63b741029a4499b3cc39097d0d2a",
+    "printed_boxes": [
+      [
+        48,
+        47,
+        301,
+        84
+      ],
+      [
+        48,
+        106,
+        528,
+        144
+      ],
+      [
+        48,
+        166,
+        294,
+        204
+      ],
+      [
+        48,
+        226,
+        186,
+        264
+      ],
+      [
+        48,
+        286,
+        527,
+        316
+      ],
+      [
+        48,
+        346,
+        557,
+        376
+      ],
+      [
+        48,
+        406,
+        430,
+        444
+      ],
+      [
+        48,
+        466,
+        542,
+        504
+      ]
+    ],
+    "background": "#ffffff",
+    "foreground": "#202124",
+    "bundled": "D01.bin"
+  },
+  {
+    "file": "D08-back.png",
+    "kind": "calibration",
+    "design": "mismatched two-sided back",
+    "truth": [
+      "Kian Noon",
+      "Maple Example Group",
+      "kian@example.org"
+    ],
+    "dimensions": [
+      1050,
+      600
+    ],
+    "sha256": "bdb239f1b5583ce802110af5d3fc1e1a78e4688dfd127f213e4215a154aaa01d",
+    "printed_boxes": [
+      [
+        48,
+        47,
+        325,
+        84
+      ],
+      [
+        48,
+        106,
+        489,
+        144
+      ],
+      [
+        48,
+        166,
+        423,
+        204
+      ]
+    ],
+    "background": "#ffffff",
+    "foreground": "#202124",
+    "bundled": "D08-back.bin"
+  },
+  {
+    "file": "orientation-1.jpg",
+    "kind": "orientation",
+    "design": "D01 derived, not independent",
+    "truth": [
+      "Mira Vale",
+      "Cypress Example Works",
+      "Project Lead",
+      "Design",
+      "Work: +1 225 555 0101",
+      "Mobile: +1 225 555 0102",
+      "mira@example.org",
+      "https://example.org/Mira"
+    ],
+    "dimensions": [
+      1050,
+      600
+    ],
+    "sha256": "cf0daa155ff7335cda47b7f356592529ccda31396a71a5cbe23761329bde90e3",
+    "exif_orientation": 1,
+    "canonical_dimensions": [
+      1050,
+      600
+    ],
+    "bundled": "orientation-1.bin"
+  },
+  {
+    "file": "orientation-2.jpg",
+    "kind": "orientation",
+    "design": "D01 derived, not independent",
+    "truth": [
+      "Mira Vale",
+      "Cypress Example Works",
+      "Project Lead",
+      "Design",
+      "Work: +1 225 555 0101",
+      "Mobile: +1 225 555 0102",
+      "mira@example.org",
+      "https://example.org/Mira"
+    ],
+    "dimensions": [
+      1050,
+      600
+    ],
+    "sha256": "cf33a97a5d9e4d48db6fdfa164ca1725b1af2578f34b6e3c79cdd3fdb61d232e",
+    "exif_orientation": 2,
+    "canonical_dimensions": [
+      1050,
+      600
+    ],
+    "bundled": "orientation-2.bin"
+  },
+  {
+    "file": "orientation-3.jpg",
+    "kind": "orientation",
+    "design": "D01 derived, not independent",
+    "truth": [
+      "Mira Vale",
+      "Cypress Example Works",
+      "Project Lead",
+      "Design",
+      "Work: +1 225 555 0101",
+      "Mobile: +1 225 555 0102",
+      "mira@example.org",
+      "https://example.org/Mira"
+    ],
+    "dimensions": [
+      1050,
+      600
+    ],
+    "sha256": "c485ab58682ffaff3ac77f35a1096caaa2c6f3efceeabe7f6d10e67db0297720",
+    "exif_orientation": 3,
+    "canonical_dimensions": [
+      1050,
+      600
+    ],
+    "bundled": "orientation-3.bin"
+  },
+  {
+    "file": "orientation-4.jpg",
+    "kind": "orientation",
+    "design": "D01 derived, not independent",
+    "truth": [
+      "Mira Vale",
+      "Cypress Example Works",
+      "Project Lead",
+      "Design",
+      "Work: +1 225 555 0101",
+      "Mobile: +1 225 555 0102",
+      "mira@example.org",
+      "https://example.org/Mira"
+    ],
+    "dimensions": [
+      1050,
+      600
+    ],
+    "sha256": "22ce74874a872947e15c6147231a9b000bdba3920853cc3a35c372bf1b3cb776",
+    "exif_orientation": 4,
+    "canonical_dimensions": [
+      1050,
+      600
+    ],
+    "bundled": "orientation-4.bin"
+  },
+  {
+    "file": "orientation-5.jpg",
+    "kind": "orientation",
+    "design": "D01 derived, not independent",
+    "truth": [
+      "Mira Vale",
+      "Cypress Example Works",
+      "Project Lead",
+      "Design",
+      "Work: +1 225 555 0101",
+      "Mobile: +1 225 555 0102",
+      "mira@example.org",
+      "https://example.org/Mira"
+    ],
+    "dimensions": [
+      600,
+      1050
+    ],
+    "sha256": "8dda84d51f0e0a8f301761f5318ea632eb35bf5d277627eb7bb42c9fa4d920af",
+    "exif_orientation": 5,
+    "canonical_dimensions": [
+      1050,
+      600
+    ],
+    "bundled": "orientation-5.bin"
+  },
+  {
+    "file": "orientation-6.jpg",
+    "kind": "orientation",
+    "design": "D01 derived, not independent",
+    "truth": [
+      "Mira Vale",
+      "Cypress Example Works",
+      "Project Lead",
+      "Design",
+      "Work: +1 225 555 0101",
+      "Mobile: +1 225 555 0102",
+      "mira@example.org",
+      "https://example.org/Mira"
+    ],
+    "dimensions": [
+      600,
+      1050
+    ],
+    "sha256": "4f782fec07aef32b4929ec82e206c424a42a2a71d2d26016f9e73af696ff62db",
+    "exif_orientation": 6,
+    "canonical_dimensions": [
+      1050,
+      600
+    ],
+    "bundled": "orientation-6.bin"
+  },
+  {
+    "file": "orientation-7.jpg",
+    "kind": "orientation",
+    "design": "D01 derived, not independent",
+    "truth": [
+      "Mira Vale",
+      "Cypress Example Works",
+      "Project Lead",
+      "Design",
+      "Work: +1 225 555 0101",
+      "Mobile: +1 225 555 0102",
+      "mira@example.org",
+      "https://example.org/Mira"
+    ],
+    "dimensions": [
+      600,
+      1050
+    ],
+    "sha256": "8319115814cacf54f2ddaa60eb33ddc6300f01b5ee851c16fecdedbd9b98b3fc",
+    "exif_orientation": 7,
+    "canonical_dimensions": [
+      1050,
+      600
+    ],
+    "bundled": "orientation-7.bin"
+  },
+  {
+    "file": "orientation-8.jpg",
+    "kind": "orientation",
+    "design": "D01 derived, not independent",
+    "truth": [
+      "Mira Vale",
+      "Cypress Example Works",
+      "Project Lead",
+      "Design",
+      "Work: +1 225 555 0101",
+      "Mobile: +1 225 555 0102",
+      "mira@example.org",
+      "https://example.org/Mira"
+    ],
+    "dimensions": [
+      600,
+      1050
+    ],
+    "sha256": "c67acda9735774e8d5187fd7bb974eecb65c34dcbeb965f99aa3a4d891cec10b",
+    "exif_orientation": 8,
+    "canonical_dimensions": [
+      1050,
+      600
+    ],
+    "bundled": "orientation-8.bin"
+  }
+]
