@@ -36,8 +36,63 @@ private let first = Sample(key: "D01", expectedHash: "29a2d9b85f8c5468f2cc8d287a
 // A second independent byte sentinel. Never attach Kian's D08 back to Mira's D01.
 private let second = Sample(key: "D08-back", expectedHash: "bdb239f1b5583ce802110af5d3fc1e1a78e4688dfd127f213e4215a154aaa01d")
 
+// BEGIN FOUNDATION DIAGNOSTICS
+private func protection(_ value: Any?) -> (String, String) {
+    guard let value else { return ("missing", "unavailable") }
+    let name: String
+    if let typed = value as? FileProtectionType { name = typed.rawValue }
+    else if let string = value as? String { name = string }
+    else { return ("unsupported", "unavailable") }
+    switch name {
+    case FileProtectionType.complete.rawValue: return ("recognized", "complete")
+    case FileProtectionType.completeUntilFirstUserAuthentication.rawValue: return ("recognized", "firstUnlock")
+    case FileProtectionType.completeUnlessOpen.rawValue: return ("recognized", "unlessOpen")
+    case FileProtectionType.none.rawValue: return ("recognized", "none")
+    // The Swift property spelling varies across Foundation implementations.
+    case "NSFileProtectionCompleteWhenUserInactive": return ("recognized", "whenInactive")
+    default: return ("unknown", "unavailable")
+    }
+}
+
+private func observeAttributes(_ url: URL, listed: Bool) -> (String, String, String) {
+    guard listed else { return ("fileAbsent", "unavailable", "unreported") }
+    do {
+        let fields = try FileManager.default.attributesOfItem(atPath: url.path)
+        let (state, level) = protection(fields[.protectionKey])
+        do {
+            let flag = try url.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup
+            return (state, level, flag.map { $0 ? "excluded" : "eligible" } ?? "unreported")
+        } catch { return (state, level, "error") }
+    } catch { return ("accessError", "unavailable", "error") }
+}
+
+private func verifyPlacement(_ url: URL, expected: Data) throws {
+    let fields = try FileManager.default.attributesOfItem(atPath: url.path)
+    guard fields[.type] as? FileAttributeType == .typeRegular,
+          (fields[.referenceCount] as? NSNumber)?.intValue == 1,
+          (fields[.size] as? NSNumber)?.intValue == expected.count else { throw ProbeError.badBinding }
+    guard try Data(contentsOf: url) == expected else { throw ProbeError.mismatchedContent }
+}
+// END FOUNDATION DIAGNOSTICS
+
 final class QualificationTests: XCTestCase {
+    private var rows: [String] = []
+    private func failure(_ reason: String, line: UInt = #line) {
+        XCTFail("QualificationSignal " + reason, file: #filePath, line: line)
+    }
+    private func record(_ line: String) { rows.append(line) }
+    private func seal(_ signature: String) {
+        let name = String(signature.prefix { $0 != "(" })
+        let text = (["BCSL2 " + name] + rows).joined(separator: "\n") + "\n"
+        let evidence = XCTAttachment(data: Data(text.utf8), uniformTypeIdentifier: "public.plain-text")
+        evidence.lifetime = .keepAlways
+        evidence.name = "BCSL-" + name + ".txt"
+        add(evidence)
+        rows.removeAll()
+    }
+
     func testSelectedFixtureAndDerivative() throws {
+        defer { seal(#function) }
         let value = try first.read()
         let image = try XCTUnwrap(CGImageSourceCreateWithData(value as CFData, nil))
         XCTAssertEqual(CGImageSourceGetCount(image), 1)
@@ -49,7 +104,7 @@ final class QualificationTests: XCTestCase {
         XCTAssertLessThanOrEqual(max(small.width, small.height), 300)
         XCTAssertGreaterThan(small.width, small.height)
         XCTAssertEqual(value, try first.read())
-        print("B14 D01 bytes=\(value.count) w=\(small.width) h=\(small.height) hash=\(digest(value))")
+        record("B14 D01 bytes=\(value.count) w=\(small.width) h=\(small.height) hash=\(digest(value))")
 
         // Read without allowing PNG/JPEG resource optimization. Compare content, not just aspect.
         let orientations: [Sample] = [
@@ -76,7 +131,7 @@ final class QualificationTests: XCTestCase {
             let pixels = try grayPixels(thumb)
             let sum = zip(reference, pixels).reduce(0) { n, pair in n + abs(Int(pair.0) - Int(pair.1)) }
             let mae = Double(sum) / Double(reference.count)
-            print("B14 exif=\(index + 1) w=\(thumb.width) h=\(thumb.height) mae=\(mae)")
+            record("B14 exif=\(index + 1) w=\(thumb.width) h=\(thumb.height) mae=\(mae)")
             XCTAssertLessThan(mae, 10.0, "Inspect EXIF \(index + 1) preview in the isolated test report")
             XCTAssertEqual(try input.read(), bytes)
         }
@@ -95,10 +150,11 @@ final class QualificationTests: XCTestCase {
     }
 
     func testDetachedVCardCountAndLabelsSmoke() throws {
+        defer { seal(#function) }
         let before = CNContactStore.authorizationStatus(for: .contacts)
         defer {
             let after = CNContactStore.authorizationStatus(for: .contacts)
-            print("B37 authBefore=\(before.rawValue) authAfter=\(after.rawValue)")
+            record("B37 authBefore=\(before.rawValue) authAfter=\(after.rawValue)")
             XCTAssertEqual(after, before)
         }
         // Same display name and organization. Only the frozen title/alias pair identifies each row.
@@ -117,7 +173,7 @@ final class QualificationTests: XCTestCase {
         attached.name = "B37-synthetic-pair.bin"
         attached.lifetime = .keepAlways
         add(attached)
-        print("B37 bytes=\(data.count) SHA256=\(digest(data))")
+        record("B37 bytes=\(data.count) SHA256=\(digest(data))")
         let plain = try XCTUnwrap(String(data: data, encoding: .utf8))
         let lines = plain.components(separatedBy: .newlines)
         XCTAssertEqual(lines.filter { $0.uppercased() == "BEGIN:VCARD" }.count, 2)
@@ -126,7 +182,7 @@ final class QualificationTests: XCTestCase {
         XCTAssertEqual(versions.count, 2)
         XCTAssertEqual(Set(versions).count, 1)
         XCTAssertTrue(versions.allSatisfy { ["VERSION:3.0", "VERSION:4.0"].contains($0) })
-        print("B37 version3=\(versions.filter { $0 == "VERSION:3.0" }.count) version4=\(versions.filter { $0 == "VERSION:4.0" }.count)")
+        record("B37 version3=\(versions.filter { $0 == "VERSION:3.0" }.count) version4=\(versions.filter { $0 == "VERSION:4.0" }.count)")
         let result = try CNContactVCardSerialization.contacts(with: data)
         XCTAssertEqual(result.count, 2)
         var pairs: [String] = []
@@ -150,12 +206,21 @@ final class QualificationTests: XCTestCase {
     }
 
     func testCoreDataInlineOrExternalRoundTrip() throws {
+        defer { seal(#function) }
         for inline in [true, false] {
             do { try roundTrip(inline: inline) }
             catch {
-                let e = error as NSError
-                XCTFail("B28 inline=\(inline) failed. Domain \(e.domain), code \(e.code)")
+                failure(storeSignal(error) + (inline ? " inline" : " external"))
             }
+        }
+    }
+
+    private func storeSignal(_ error: Error) -> String {
+        guard let probe = error as? ProbeError else { return "storeOperation" }
+        switch probe {
+        case .badBinding, .mismatchedContent, .missingFile: return "binding"
+        case .badStore: return "storeInvariant"
+        default: return "storeOperation"
         }
     }
 
@@ -226,7 +291,8 @@ final class QualificationTests: XCTestCase {
             guard store.isReadOnly == !writing else { throw ProbeError.badStore }
             let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
             context.persistentStoreCoordinator = coordinator
-            try context.performAndWait {
+            let lines: [String] = try context.performAndWait {
+                var observations: [String] = []
                 defer { context.reset() }
                 if writing {
                     for sample in samples {
@@ -270,18 +336,21 @@ final class QualificationTests: XCTestCase {
                         }
                         let original = try sample.read()
                         guard digest(restored) == sha, restored == original else { throw ProbeError.mismatchedContent }
-                        print("B28 inline=\(inline) alias=\(owner) fixture=\(key) bytes=\(restored.count) hash=\(sha)")
+                        observations.append("B28 inline=\(inline) alias=\(owner) fixture=\(key) bytes=\(restored.count) hash=\(sha)")
                     }
                     XCTAssertEqual(seen, Set(samples.map(\.key)))
                 }
+                return observations
             }
-            for file in try fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
-                let attrs = try fm.attributesOfItem(atPath: file.path)
-                let cls = attrs[.protectionKey] as? FileProtectionType
-                let name = file.lastPathComponent
-                let kind = name.hasSuffix("-wal") ? "wal" : (name.hasSuffix("-shm") ? "shm" :
-                    (name == "Model.sqlite" ? "db" : (assetNames.values.contains(name) ? "asset" : "other")))
-                print("B41 inline=\(inline) writing=\(writing) kind=\(kind) observed=\(cls != nil) complete=\(cls == .complete)")
+            rows.append(contentsOf: lines)
+            var inventory = ["Model.sqlite": "db", "Model.sqlite-wal": "wal", "Model.sqlite-shm": "shm"]
+            if !inline { inventory["a.bin"] = "assetA"; inventory["b.bin"] = "assetB" }
+            let names = Set(try fm.contentsOfDirectory(atPath: root.path))
+            guard names.isSubset(of: Set(inventory.keys)) else { throw ProbeError.badStore }
+            for name in inventory.keys.sorted() {
+                let kind = try XCTUnwrap(inventory[name])
+                let (state, level, backup) = observeAttributes(root.appendingPathComponent(name), listed: names.contains(name))
+                record("B41 inline=\(inline) writing=\(writing) kind=\(kind) state=\(state) class=\(level) backup=\(backup)")
             }
         }
     }
@@ -322,37 +391,72 @@ final class QualificationTests: XCTestCase {
         let input = try XCTUnwrap(CGImageSourceCreateWithData(bytes as CFData, nil))
         let base = try XCTUnwrap(CGImageSourceCreateImageAtIndex(input, 0, nil))
         guard base.width == 1050, base.height == 600 else { throw ProbeError.badDimensions }
-        let canvas = try XCTUnwrap(CGContext(data: nil, width: 1050, height: 600, bitsPerComponent: 8,
-            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        canvas.draw(base, in: CGRect(x: 0, y: 0, width: 1050, height: 600))
-        canvas.setLineWidth(3)
-        canvas.setStrokeColor(red: 0, green: 0.5, blue: 0.9, alpha: 1)
-        for item in targets {
-            let b = item.expected
-            canvas.stroke(CGRect(x: b.minX, y: 600 - b.maxY, width: b.width, height: b.height))
+        // Opaque sRGB. Integer bands avoid antialiasing ambiguity for independent byte checks.
+        let w = 1050, h = 600
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        let flags = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        var rgba = [UInt8](repeating: 0, count: w*h*4)
+        try rgba.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
+            let context = try XCTUnwrap(CGContext(data: raw.baseAddress, width: w, height: h,
+                bitsPerComponent: 8, bytesPerRow: w*4, space: space, bitmapInfo: flags))
+            context.draw(base, in: CGRect(x: 0, y: 0, width: 1050, height: 600))
+            context.flush()
         }
-        canvas.setLineWidth(2)
-        canvas.setStrokeColor(red: 0.9, green: 0.25, blue: 0, alpha: 1)
-        for b in found {
-            canvas.stroke(CGRect(x: b.minX, y: 600 - b.maxY, width: b.width, height: b.height))
+        let baseDigest = digest(Data(rgba))
+        let profile = (space.copyICCData() as Data?).map(digest) ?? "none"
+        func frame(_ box: CGRect, _ pad: Int, _ thickness: Int, _ color: (UInt8,UInt8,UInt8)) {
+            let x0 = max(0, Int(floor(box.minX))-pad), y0 = max(0, Int(floor(box.minY))-pad)
+            let x1 = min(w, Int(ceil(box.maxX))+pad), y1 = min(h, Int(ceil(box.maxY))+pad)
+            for y in y0..<y1 {
+                for x in x0..<x1 where min(x-x0, y-y0, x1-1-x, y1-1-y) < thickness {
+                    let i = (y*w+x)*4
+                    rgba[i] = color.0
+                    rgba[i+1] = color.1
+                    rgba[i+2] = color.2
+                    rgba[i+3] = 255
+                }
+            }
         }
+        for item in targets { frame(item.expected, 3, 3, (0,128,230)) }
+        for box in found { frame(box, 0, 2, (230,64,0)) }
+        let provider = try XCTUnwrap(CGDataProvider(data: Data(rgba) as CFData))
+        let image = try XCTUnwrap(CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
+            bytesPerRow: w*4, space: space, bitmapInfo: CGBitmapInfo(rawValue: flags), provider: provider,
+            decode: nil, shouldInterpolate: false, intent: .defaultIntent))
         let data = NSMutableData()
-        let image = try XCTUnwrap(canvas.makeImage())
         let output = try XCTUnwrap(CGImageDestinationCreateWithData(data as CFMutableData, "public.png" as CFString, 1, nil))
         CGImageDestinationAddImage(output, image, nil)
         guard CGImageDestinationFinalize(output) else { throw ProbeError.badDimensions }
+        // Check Apple interpretation independently of the host's bounded PNG reader.
+        let encoded = try XCTUnwrap(CGImageSourceCreateWithData((data as Data) as CFData, nil))
+        let replay = try XCTUnwrap(CGImageSourceCreateImageAtIndex(encoded, 0, nil))
+        guard replay.width == w, replay.height == h else { throw ProbeError.badDimensions }
+        var decoded = [UInt8](repeating: 0, count: w*h*4)
+        try decoded.withUnsafeMutableBytes { (raw: UnsafeMutableRawBufferPointer) in
+            let context = try XCTUnwrap(CGContext(data: raw.baseAddress, width: w, height: h,
+                bitsPerComponent: 8, bytesPerRow: w*4, space: space, bitmapInfo: flags))
+            context.draw(replay, in: CGRect(x: 0, y: 0, width: 1050, height: 600))
+            context.flush()
+        }
+        let same = decoded == rgba
+        record("\(label) baseRGBA=\(baseDigest) profile=\(profile) roundtrip=\(same)")
+        if !same { failure("overlayReplay") }
         let attachment = XCTAttachment(data: data as Data, uniformTypeIdentifier: "public.png")
         attachment.name = label + ".png"
         attachment.lifetime = .keepAlways
         add(attachment)
-        print("\(label) overlaySHA256=\(digest(data as Data))")
+        record("\(label) overlaySHA256=\(digest(data as Data))")
     }
 
     // Six attempts on the same calibration side. No across-card tuning or accuracy estimate.
     func testVisionCleanD01Smoke() throws {
+        defer { seal(#function) }
         let bytes = try first.read()
-        let revision = VNRecognizeTextRequest.defaultRevision
+        let revision = VNRecognizeTextRequestRevision3
+        guard VNRecognizeTextRequest.supportedRevisions.contains(revision) else {
+            failure("visionRevision")
+            return
+        }
         var repeated = [Bool]()
         for correction in [false, true] {
             var hits = 0
@@ -373,7 +477,7 @@ final class QualificationTests: XCTestCase {
                         try h.perform([r])
                         let elapsed = ProcessInfo.processInfo.systemUptime - start
                         let results = r.results ?? []
-                        print("\(label) observations=\(results.count) requestSeconds=\(elapsed)")
+                        record("\(label) observations=\(results.count) requestSeconds=\(elapsed)")
                         var clean = true
                         var rectangles = [CGRect]()
                         for target in targets {
@@ -384,24 +488,214 @@ final class QualificationTests: XCTestCase {
                             let boxes = matches.compactMap { topLeft($0.boundingBox) }
                             rectangles.append(contentsOf: boxes)
                             for box in boxes {
-                                print("\(label) field=\(target.field) box=\(box.minX),\(box.minY),\(box.width),\(box.height)")
+                                record("\(label) field=\(target.field) box=\(box.minX),\(box.minY),\(box.width),\(box.height)")
                             }
                             let iou = boxes.first.map { overlap($0, target.expected) } ?? 0
                             let ok = matches.count == 1 && boxes.count == 1 && iou >= 0.50
                             if !ok { clean = false }
-                            print("\(label) field=\(target.field) exactCount=\(matches.count) validBoxes=\(boxes.count) iou=\(iou) match=\(ok)")
+                            record("\(label) field=\(target.field) exactCount=\(matches.count) validBoxes=\(boxes.count) iou=\(iou) match=\(ok)")
                         }
                         try attachOverlay(bytes, rectangles, label)
                         if clean { hits += 1 }
                     }
+                } catch ProbeError.unsupportedLanguage {
+                    failure("visionLanguage")
                 } catch {
-                    let e = error as NSError
-                    XCTFail("\(label) execution error. Domain \(e.domain), code \(e.code)")
+                    failure("visionOperation")
                 }
             }
             repeated.append(hits == 3)
-            print("B17 correction=\(correction) completeTrials=\(hits)/3")
+            record("B17 correction=\(correction) completeTrials=\(hits)/3")
         }
-        XCTAssertTrue(repeated.contains(true), "No fixed configuration met all three D01 repeats. Inspect the six traces.")
+        if !repeated.contains(true) { failure("visionTriple") }
+    }
+
+    // Transaction boundaries in one process. A process death is a separate experiment.
+    func testReceiptReopenBoundaries() throws {
+        defer { seal(#function) }
+        for inline in [true, false] {
+            for boundary in ["beforeSave", "afterSave", "reassign", "delete"] {
+                do { try exerciseReopen(inline, boundary) }
+                catch { failure(storeSignal(error) + (inline ? " inline " : " external ") + boundary) }
+            }
+        }
+    }
+
+    private func exerciseReopen(_ inline: Bool, _ boundary: String) throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: false,
+                               attributes: [.protectionKey: FileProtectionType.complete])
+        var detached = true
+        var storeID: String?
+        defer {
+            if detached {
+                do { try fm.removeItem(at: root) } catch { failure("cleanup") }
+            } else { failure("detach") }
+        }
+        let url = root.appendingPathComponent("Receipt.sqlite")
+        let model = NSManagedObjectModel()
+        func entity(_ name: String, _ keys: [String]) -> NSEntityDescription {
+            let e = NSEntityDescription()
+            e.name = name
+            e.managedObjectClassName = NSStringFromClass(NSManagedObject.self)
+            e.properties = keys.map { key -> NSPropertyDescription in
+                let attribute = NSAttributeDescription()
+                attribute.name = key
+                attribute.attributeType = key == "payload" ? .binaryDataAttributeType : .stringAttributeType
+                attribute.isOptional = key == "payload"
+                if key == "payload" { attribute.allowsExternalBinaryDataStorage = false }
+                return attribute
+            }
+            return e
+        }
+        model.entities = [entity("Asset", ["ownerAlias","revisionTag","fileToken","sourceDigest","payload"]),
+                          entity("Receipt", ["revisionTag","eventTag"])]
+        func session(_ readOnly: Bool, _ work: @Sendable (NSManagedObjectContext) throws -> Void) throws {
+            guard detached else { throw ProbeError.badStore }
+            let c = NSPersistentStoreCoordinator(managedObjectModel: model)
+            guard fm.fileExists(atPath: url.path) == (storeID != nil),
+                  !readOnly || storeID != nil else { throw ProbeError.badStore }
+            let db = try c.addPersistentStore(ofType: NSSQLiteStoreType, configurationName: nil,
+                at: url, options: [NSReadOnlyPersistentStoreOption: readOnly,
+                                  NSPersistentStoreFileProtectionKey: FileProtectionType.complete.rawValue] as [AnyHashable:Any])
+            detached = false
+            defer {
+                do { try c.remove(db); detached = true } catch { failure("detach") }
+            }
+            guard db.isReadOnly == readOnly,
+                  let uuid = c.metadata(for: db)[NSStoreUUIDKey] as? String,
+                  !uuid.isEmpty, storeID == nil || storeID == uuid else { throw ProbeError.badStore }
+            storeID = uuid
+            let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+            context.persistentStoreCoordinator = c
+            try context.performAndWait {
+                defer { context.reset() }
+                try work(context)
+            }
+        }
+        let original = try first.read()
+        let alternate = try Sample(key: "orientation-1", expectedHash: "cf0daa155ff7335cda47b7f356592529ccda31396a71a5cbe23761329bde90e3").read()
+        @Sendable func file(_ n: Int) -> URL { root.appendingPathComponent("rev\(n).bin") }
+        func save(_ n: Int) throws {
+            let bytes = n == 1 || boundary == "reassign" ? original : alternate
+            if !inline && !(n == 2 && boundary == "delete") {
+                try bytes.write(to: file(n), options: [.withoutOverwriting, .completeFileProtection])
+            }
+            try session(false) { context in
+                let assets = try context.fetch(NSFetchRequest<NSManagedObject>(entityName: "Asset"))
+                let previous = try context.fetch(NSFetchRequest<NSManagedObject>(entityName: "Receipt"))
+                guard assets.count == n-1, previous.count == n-1 else { throw ProbeError.badStore }
+                if let old = assets.first {
+                    guard previous.first?.value(forKey: "eventTag") as? String == "seed",
+                          previous.first?.value(forKey: "revisionTag") as? String == "1",
+                          old.value(forKey: "ownerAlias") as? String == "R1",
+                          old.value(forKey: "revisionTag") as? String == "1",
+                          old.value(forKey: "sourceDigest") as? String == digest(original),
+                          old.value(forKey: "fileToken") as? String == (inline ? "inline" : file(1).lastPathComponent)
+                    else { throw ProbeError.badBinding }
+                    if inline {
+                        guard old.value(forKey: "payload") as? Data == original else { throw ProbeError.mismatchedContent }
+                    } else {
+                        guard old.value(forKey: "payload") == nil else { throw ProbeError.badBinding }
+                        try verifyPlacement(file(1), expected: original)
+                    }
+                    context.delete(old)
+                }
+                if n == 1 || boundary != "delete" {
+                    let asset = NSEntityDescription.insertNewObject(forEntityName: "Asset", into: context)
+                    asset.setValue(String(n), forKey: "revisionTag")
+                    asset.setValue(n == 2 && boundary == "reassign" ? "R2" : "R1", forKey: "ownerAlias")
+                    asset.setValue(inline ? "inline" : file(n).lastPathComponent, forKey: "fileToken")
+                    asset.setValue(digest(bytes), forKey: "sourceDigest")
+                    if inline { asset.setValue(bytes, forKey: "payload") }
+                }
+                let receipt = NSEntityDescription.insertNewObject(forEntityName: "Receipt", into: context)
+                receipt.setValue(String(n), forKey: "revisionTag")
+                receipt.setValue(n == 1 ? "seed" : boundary, forKey: "eventTag")
+                if n == 2 && boundary == "beforeSave" { context.rollback(); return }
+                try context.save()
+                // Deliberately no completion message or automatic retry.
+            }
+        }
+        try save(1)
+        try save(2)
+        guard detached else { throw ProbeError.badStore }
+        // Check every placed byte, including uncommitted and retired files, before reclamation.
+        let placed: Set<Int> = inline ? [] : (boundary == "delete" ? [1] : [1,2])
+        let names = Set(try fm.contentsOfDirectory(atPath: root.path))
+        let allowed = Set(["Receipt.sqlite","Receipt.sqlite-wal","Receipt.sqlite-shm"])
+            .union(placed.map { file($0).lastPathComponent })
+        guard names.isSubset(of: allowed) else { throw ProbeError.badStore }
+        for n in placed.sorted() {
+            let expectedBytes = n == 1 || boundary == "reassign" ? original : alternate
+            try verifyPlacement(file(n), expected: expectedBytes)
+        }
+        let generation = boundary == "beforeSave" ? 1 : 2
+        let owner = boundary == "reassign" ? "R2" : (boundary == "delete" ? "absent" : "R1")
+        try session(true) { context in
+            let receipts = try context.fetch(NSFetchRequest<NSManagedObject>(entityName: "Receipt"))
+            let expected = generation == 1 ? ["1:seed"] : ["1:seed", "2:" + boundary]
+            let actual = receipts.map {
+                (($0.value(forKey: "revisionTag") as? String) ?? "") + ":" +
+                (($0.value(forKey: "eventTag") as? String) ?? "")
+            }.sorted()
+            guard actual == expected else { throw ProbeError.badStore }
+            let found = try context.fetch(NSFetchRequest<NSManagedObject>(entityName: "Asset"))
+            guard found.count == (owner == "absent" ? 0 : 1) else { throw ProbeError.badBinding }
+            if let asset = found.first {
+                let expectedBytes = boundary == "afterSave" ? alternate : original
+                guard asset.value(forKey: "ownerAlias") as? String == owner,
+                      asset.value(forKey: "revisionTag") as? String == String(generation),
+                      asset.value(forKey: "sourceDigest") as? String == digest(expectedBytes),
+                      asset.value(forKey: "fileToken") as? String == (inline ? "inline" : file(generation).lastPathComponent)
+                else { throw ProbeError.badBinding }
+                let blob = asset.value(forKey: "payload") as? Data
+                guard inline == (blob != nil) else { throw ProbeError.badBinding }
+                let restored = try blob ?? Data(contentsOf: file(generation))
+                guard restored == expectedBytes else { throw ProbeError.mismatchedContent }
+            }
+        }
+        // No other readers exist in this isolated trial. Remove only this trial's known retired files.
+        guard detached else { throw ProbeError.badStore }
+        if !inline {
+            for n in placed where n != generation || owner == "absent" {
+                try fm.removeItem(at: file(n))
+            }
+            for n in [1,2] {
+                guard fm.fileExists(atPath: file(n).path) == (n == generation && owner != "absent")
+                else { throw ProbeError.badBinding }
+            }
+        }
+        record("B29 inline=\(inline) boundary=\(boundary) generation=\(generation) receipts=\(generation) owner=\(owner) exact=true sameStore=true checkedFiles=\(placed.count)")
+    }
+
+    func testImageInputRefusals() throws {
+        defer { seal(#function) }
+        func permitted(_ w: Int, _ h: Int) -> Bool {
+            w > 0 && h > 0 && w <= 16_384 && h <= 16_384 && w <= 64_000_000 / h
+        }
+        func admissible(_ data: Data) -> Bool {
+            guard !data.isEmpty, data.count <= 26_214_400,
+                  let image = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache:false] as CFDictionary),
+                  CGImageSourceGetStatus(image) == .statusComplete,
+                  CGImageSourceGetCount(image) == 1,
+                  let properties = CGImageSourceCopyPropertiesAtIndex(image, 0, nil) as? [CFString:Any],
+                  let w = properties[kCGImagePropertyPixelWidth] as? NSNumber,
+                  let h = properties[kCGImagePropertyPixelHeight] as? NSNumber else { return false }
+            return permitted(w.intValue,h.intValue)
+        }
+        let d = try first.read()
+        let checks = [("valid",admissible(d)), ("empty",admissible(Data())),
+                      ("truncated",admissible(Data(d.prefix(12)))),
+                      ("garbage",admissible(Data([0,1,2,3]))), ("oversized",permitted(Int.max,Int.max))]
+        for (name, accepted) in checks {
+            if accepted != (name == "valid") { failure("inputDecision") }
+            record("B14 case=\(name) decision=\(accepted ? "allow" : "refuse")")
+        }
+        XCTAssertTrue(permitted(8000,6000))
+        XCTAssertTrue(permitted(8000,8000))
+        XCTAssertFalse(permitted(8001,8000))
+        XCTAssertFalse(permitted(16385,1))
     }
 }

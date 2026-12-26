@@ -11,11 +11,11 @@ shasum -a 256 --check NATIVE_SHA256SUMS
 python3 -B -m unittest discover -s ci -v
 ```
 
-The 23 entries cover the Debug-only Xcode project, shared schemes, Swift sources, inventory script, data and truth. The Python tests exercise the evidence reader with invented results. The Xcode test bundle has its own four-method inventory. The artwork contains fictional examples rendered with DejaVu Sans and DejaVu Sans Bold. The JPEGs are orientation variants of the same calibration card. The D08 reverse is a separate person's byte control. Keep these fixtures out of held-out recognition sets.
+The 24 entries cover the Debug-only Xcode project, shared schemes, Swift sources, inventory script, data and truth. The Python tests exercise the evidence reader with invented results. The Xcode test bundle has its own six-method inventory. The artwork contains fictional examples rendered with DejaVu Sans and DejaVu Sans Bold. The JPEGs are orientation variants of the same calibration card. The D08 reverse is a separate person's byte control. Keep these fixtures out of held-out recognition sets.
 
 ## Simulator procedure
 
-Use an existing compatible Xcode with Swift 6, an SDK that supports the iOS 18 limited grant, and an installed iPhone runtime. Run `/bin/sh next_native/inventory.sh` for tool and runtime discovery. Exit 3 indicates an unavailable prerequisite. Review paths and identifiers privately. Keep both schemes unsigned and simulator-only. Use a fresh disposable simulator without personal data, accounts or sync. Stop if signing, a new runtime, a grant workaround or account setup is required.
+Use Xcode 27, Swift 6, a matching iOS 27 SDK and an available iOS 27 iPhone runtime. The 17.0 deployment setting remains provisional. Run `/bin/sh next_native/inventory.sh` for tool and runtime discovery. Exit 3 indicates an unavailable prerequisite. Review paths and identifiers privately. Keep both schemes unsigned and simulator-only. Use a fresh disposable simulator without personal data, accounts or sync. Stop if signing, a new runtime, a grant workaround or account setup is required.
 
 - **RouteA** builds a single-use manual editor probe. Check the built simulator platform, executable and sole Contacts purpose. The automated job only builds and inspects this target.
 - **Smoke** uses a separate inert host. Build for testing, check its product and bundled bytes, then test the entire scheme once with parallel testing disabled. Keep per-method outcomes, including failures. Missing, repeated, skipped or unrelated tests invalidate the run. A RouteA build failure still permits an independent Smoke attempt.
@@ -26,6 +26,10 @@ Use an existing compatible Xcode with Swift 6, an SDK that supports the iOS 18 l
 | `testDetachedVCardCountAndLabelsSmoke` | Two same-name subjects with distinct title and work email pairs. Compare the emitted attachment and digest separately from the Contacts decoder. |
 | `testCoreDataInlineOrExternalRoundTrip` | Separate inline and external trials. Reopen read-only with a new coordinator and verify both owners, references, bytes and hashes. |
 | `testVisionCleanD01Smoke` | Six accurate en-US requests at one revision. Both phones and the email must each occur exactly once with line intersection over union ≥0.50 in all three repeats of at least one fixed correction setting. |
+| `testReceiptReopenBoundaries` | Eight same-process transaction controls over two layouts. Rollback before save, commit before acknowledgement, explicit reassignment and deletion. |
+| `testImageInputRefusals` | Bundled source, empty, truncated, unrecognized and numerical upper-bound decisions. No real 64 MP decode. |
+
+The four original Smoke assertions still apply. Each method now emits a named text attachment. The reader binds each exported test and URL to the destination, default configuration, strict attachment inventory, receipt schema and exact frame pixels. It rejects failure-associated entries. The ImageIO replay and independent D01 pixels must agree. All nine calibration derivatives must measure 300 × 171 with the eight EXIF errors below 10. Invalid JSON, unexpected output or an unfamiliar export schema requires review. Protection is a separate observation. An unknown simulator class leaves device protection unresolved. No in-process rollback substitutes for loss of a process or power. The working image bounds here are experimental.
 
 Review all six blue expected and orange detected overlays, including misses. Results apply to this calibration screen only. Full OCR scoring, offline operation, picker delivery, camera capture, recipient import, crash recovery and lock protection each need separate evidence.
 
@@ -38,3 +42,11 @@ Record prompts, choices, status, callback and dismissal in order. Independently 
 ## Hosted evidence
 
 The workflow limits execution to the public repository and the qualification branch on a standard GitHub-hosted Apple silicon Mac. It verifies a clean event SHA, prints the Git tree and input manifest digest, and uses a newly created simulator. Checkout v7.0.1 is pinned to its release commit with credential persistence disabled. Keep raw Xcode output, result bundles, attachment bytes and simulator identifiers local to the disposable job. Only selected measurements, hashes, statuses and diagnostic categories reach the log. The runner discards local results at teardown. Missing evidence leaves the affected check open. A successful job covers the automated probes alone.
+
+### Additional diagnostics
+
+The independent ObserverAPI.swift file is type-checked against the simulator SDK, outside all targets. It is never linked or run. A successful check establishes API availability only. No store is opened by that check. Do not infer grant, container or UI availability.
+
+A synthetic transaction verifies the seed before editing, store UUID continuity across coordinators, single-link ownership and exact surviving bytes. Failure to detach prevents reclamation. Isolated rollback and an absent acknowledgement do not simulate process loss.
+
+Read the first failing component and all later measurements. Distinguish compiler rejection, an incompatible environment, evidence errors, measured behavior, inconclusive results and a verified probe. A diagnostic-only receipt cannot override a failed, skipped or missing test. No case-level credit follows automatically. Keep raw Xcode diagnostics and account information off the public console. Normal work stops starting commands after 22 minutes of driver time, with cleanup allowed until 23 minutes 30 seconds. The outer job ceiling remains 25 minutes.

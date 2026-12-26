@@ -1,7 +1,6 @@
 name: Phase 0B simulator qualification
 
 on:
-  workflow_dispatch:
   push:
     branches:
       - qualification/phase-0b-native
@@ -22,11 +21,11 @@ jobs:
       github.event.repository.visibility == 'public' &&
       github.ref == 'refs/heads/qualification/phase-0b-native' &&
       github.run_attempt == '1' &&
-      (github.event_name == 'workflow_dispatch' ||
-        (github.event_name == 'push' && github.event.created == true &&
-         github.event.deleted == false && github.event.forced == false &&
-         github.event.before == '0000000000000000000000000000000000000000' &&
-         github.event.after == github.sha))
+      github.event_name == 'push' &&
+      github.event.created == false && github.event.deleted == false &&
+      github.event.forced == false &&
+      github.event.before == '7895697d4b6eff03470c8a83f40e87a42a9f94d8' &&
+      github.event.after == github.sha
     runs-on: xcode-27
     timeout-minutes: 25
     steps:
@@ -34,7 +33,7 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 2
       - name: Verify source and run disposable simulator probes
         shell: bash
         run: |
@@ -43,9 +42,11 @@ jobs:
           test "$RUNNER_OS" = macOS
           test "$RUNNER_ARCH" = ARM64
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = 7895697d4b6eff03470c8a83f40e87a42a9f94d8
           changes=$(git status --porcelain --untracked-files=all --ignored)
           test -z "$changes"
           git show -s --format='Clean commit %H tree %T' HEAD
+          test "$(git rev-parse HEAD:Qualification/Phase0B)" = 91e903a0a21bb525702920ccf67f2b84f39c00a9
           git rev-parse HEAD:Qualification/Phase0B
           cd Qualification/Phase0B
           shasum -a 256 NATIVE_SHA256SUMS

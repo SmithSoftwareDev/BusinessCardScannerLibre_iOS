@@ -10,9 +10,12 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from tempfile import TemporaryDirectory
 
-from evidence import ReviewRequired, check_evidence, check_tests, require
+from evidence import (BehaviorMismatch, BuildFailure, Capability, Incomplete, ReviewRequired,
+                      check_evidence, check_tests, describe_export, no_duplicates,
+                      reject_unattributed, require)
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,18 +31,36 @@ BUILD_OPTIONS = [
 ]
 
 
+# Reserve time for teardown. GitHub enforces the independent 25-minute job limit.
+START = time.monotonic()
+
+
 def run(*args, timeout=90, check=True):
+    cleanup = args[:3] in (("xcrun","simctl","shutdown"),("xcrun","simctl","delete"))
+    remaining = (1410 if cleanup else 1320) - (time.monotonic()-START)
+    if remaining < 1:
+        raise Incomplete("Stage time budget exhausted")
+    timeout = min(timeout,remaining)
     # Direct tool output, including stderr, must stay inside the disposable job.
     result = subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=timeout)
     if check and result.returncode:
-        diagnostic(result.stdout + "\n" + result.stderr)
+        output = result.stdout + "\n" + result.stderr
+        diagnostic(output)
+        if "simctl" in args or any(key in output.lower() for key in
+                ("unable to find a destination","sdk cannot be located","runtime is not available",
+                 "requires a development team","signing requires","failed to boot","failed to install")):
+            raise Capability("Requested simulator or SDK unavailable")
+        if (args[0]=="xcodebuild" and args[-1] in ("build","build-for-testing")) or "swiftc" in args:
+            if re.search(r"(?:\.swift:\d+:\d+: error:|SwiftCompile.*failed|linker command failed)",output):
+                raise BuildFailure("Compiler or linker rejected input")
+            raise Incomplete("Build command failed without an attributed compiler diagnostic")
         raise ReviewRequired(f"{args[0]} exited {result.returncode}")
     return result
 
 
 def diagnostic(output):
     # Classify the first failure without exposing compiler text, local paths or device IDs.
-    match = re.search(r"(?:^|/)(RouteAProbe|QualificationTests|EmptyHost)\.swift:(\d+):(\d+): error:", output, re.M)
+    match = re.search(r"(?:^|/)(RouteAProbe|QualificationTests|EmptyHost|ObserverAPI)\.swift:(\d+):(\d+): error:", output, re.M)
     if match:
         print(f"Source {match[1]}.swift line={match[2]} column={match[3]}")
     for phrase in ("cannot find", "has no member", "ambiguous use", "cannot convert",
@@ -70,10 +91,12 @@ def inventory():
         if len(values) == 1:
             found[key] = values[0]
             print(f"{key} {values[0]}")
-    require(result.returncode == 0 and len(found) == len(patterns),
-            "Incomplete host inventory or first-launch setup required")
-    require(int(found["Swift"].split(".")[0]) >= 6 and int(found["SDK"].split(".")[0]) >= 18,
-            "Incompatible Swift or iOS SDK")
+    if result.returncode:
+        raise Capability("Host inventory or first-launch requirement")
+    require(len(found)==len(patterns),"Incomplete host inventory")
+    if (int(found["Swift"].split(".")[0]) < 6 or int(found["Xcode"].split(".")[0]) != 27
+            or int(found["SDK"].split(".")[0]) != 27):
+        raise Capability("Expected Xcode 27, Swift 6 and iOS 27 SDK")
     return found["SDK"]
 
 
@@ -90,13 +113,14 @@ def select_runtime(sdk):
         available = runtime["isAvailable"] is True
         print(f"Runtime iOS {version} build {build} available={available}")
         numbers = tuple(map(int, version.split(".")))
-        if not available or numbers[0] < 17 or numbers[:2] > tuple(map(int, sdk.split(".")[:2])):
+        if not available or numbers[0] != 27 or numbers[:2] > tuple(map(int, sdk.split(".")[:2])):
             continue
         for device in devices.get(runtime["identifier"], []):
             model = device.get("deviceTypeIdentifier", "")
             if re.fullmatch(r"com\.apple\.CoreSimulator\.SimDeviceType\.iPhone-[0-9A-Za-z-]+", model):
                 candidates.append((numbers, model, runtime["identifier"], version))
-    require(candidates, "No supported installed iPhone simulator runtime and device type")
+    if not candidates:
+        raise Capability("No compatible installed iPhone runtime")
     _, model, runtime_id, version = max(candidates)
     print("Selected iOS", version, model.split(".")[-1])
     return model, runtime_id, version
@@ -186,35 +210,84 @@ def run_smoke(root, command, device, version):
     console = result.stdout + "\n" + result.stderr
     if result.returncode:
         diagnostic(console)
-    require(result_path.is_dir(), "Missing test result bundle")
+    if not result_path.is_dir():
+        if any(k in console.lower() for k in ("failed to boot","failed to install","runtime is not available")):
+            raise Capability("Simulator unavailable")
+        raise Incomplete("Missing test result bundle")
     tool = ["xcrun", "xcresulttool"]
-    report = json.loads(run(*tool, "get", "test-results", "tests", "--path", result_path).stdout)
-    summary = json.loads(run(*tool, "get", "test-results", "summary", "--path", result_path).stdout)
-    complete = attempt("XCTest inventory", check_tests, report, summary, device, version)
-    run(*tool, "export", "attachments", "--path", result_path, "--output-path", attachments)
-    if "B14 D01 bytes=" not in console:
-        console = run(*tool, "get", "log", "--type", "console", "--path", result_path).stdout
-    fixtures = {p.stem: (p.stat().st_size, sha256(p.read_bytes()).hexdigest())
-                for p in Path("next_native").glob("*.bin")}
-    check_evidence(console, attachments, fixtures)
-    require(complete and result.returncode == 0, "Smoke tests require review")
+    times = {}
+    def inventory_result():
+        report = json.loads(run(*tool,"get","test-results","tests","--path",result_path).stdout,
+                            object_pairs_hook=no_duplicates)
+        summary = json.loads(run(*tool,"get","test-results","summary","--path",result_path).stdout,
+                             object_pairs_hook=no_duplicates)
+        check_tests(report,summary,device,version,observed=times)
+
+    def check_console():
+        reject_unattributed(console)
+        log=run(*tool,"get","log","--type","console","--path",result_path).stdout
+        reject_unattributed(log)
+
+    inventory_ok = attempt("XCTest inventory",inventory_result)
+    console_ok = attempt("Console attribution",check_console)
+    eligible = inventory_ok and console_ok and result.returncode==0
+
+    def exported():
+        run(*tool,"export","attachments","--path",result_path,"--output-path",attachments)
+        if not times:
+            describe_export(attachments,device)
+            raise Incomplete("No reliable six-method execution inventory")
+        fixtures={p.stem:(p.stat().st_size,sha256(p.read_bytes()).hexdigest())
+                  for p in Path("next_native").glob("*.bin")}
+        check_evidence(attachments,fixtures,times,device,credit=eligible)
+
+    receipts_ok = attempt("Attachment audit",exported)
+    if not (eligible and receipts_ok):
+        raise Incomplete("Smoke incomplete, retain the component findings above")
+    print("PROBE_SUCCESS six XCTest results and attributed receipts. B cases remain open.")
 
 
 def attempt(stage, operation, *args):
-    print("Starting", stage, flush=True)
+    print("Starting",stage,flush=True)
     try:
         operation(*args)
         return True
+    except BuildFailure as error:
+        print(stage,"COMPILE_FAILURE",error)
+    except Capability as error:
+        print(stage,"PLATFORM_INCOMPATIBLE",error)
+    except BehaviorMismatch as error:
+        print(stage,"BEHAVIOR_FAILURE",error)
+    except Incomplete as error:
+        print(stage,"INSUFFICIENT_EVIDENCE",error)
     except ReviewRequired as error:
-        print(stage, "requires review:", error)
-    except (OSError, ValueError, LookupError, TypeError, subprocess.TimeoutExpired, plistlib.InvalidFileException) as error:
-        print(stage, "could not be verified:", type(error).__name__)
+        print(stage,"INSTRUMENT_FAILURE",error)
+    except (FileNotFoundError,subprocess.TimeoutExpired) as error:
+        print(stage,"INSUFFICIENT_EVIDENCE",type(error).__name__)
+    except (AttributeError,RecursionError,OverflowError,OSError,ValueError,LookupError,TypeError,
+            subprocess.SubprocessError,plistlib.InvalidFileException) as error:
+        print(stage,"INSTRUMENT_FAILURE",type(error).__name__)
+    except Exception:
+        # The job fails closed. Never expose exception details or a traceback in a public log.
+        print(stage,"INSTRUMENT_FAILURE unexpected reader error")
     return False
+
+
+def observer_surface():
+    # This is a separate type-check, with no executable, store access, prompt or app linkage.
+    sdk=run("xcrun","--sdk","iphonesimulator","--show-sdk-path").stdout.strip()
+    require(sdk.startswith("/") and "\n" not in sdk and Path(sdk).is_dir(),"Bad simulator SDK path")
+    run("xcrun","--sdk","iphonesimulator","swiftc","-typecheck","-sdk",sdk,"-target",
+        "arm64-apple-ios17.0-simulator","-swift-version","6","-strict-concurrency=complete",
+        "next_native/ObserverAPI.swift",timeout=90)
+    print("Observer API type-check only passed. Contacts access and trials NOT RUN.")
 
 
 def qualify():
     require(sys.platform == "darwin" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
             and os.environ.get("GITHUB_ACTIONS") == "true", "Disposable hosted Mac required")
+    if sys.version_info < (3,10):
+        raise Capability("Python 3.10 or later required")
     sdk = inventory()
     with TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as directory, fresh_simulator(sdk) as destination:
         root = Path(directory)
@@ -227,7 +300,10 @@ def qualify():
             route_ok = attempt("RouteA build only", build, root, "RouteA", device)
             print("Manual editor trials A01-A05 NOT RUN. Independent observation required.")
             smoke_ok = attempt("Smoke", smoke, root, device, version)
-            require(route_ok and smoke_ok, "Incomplete simulator qualification")
+            api_ok = attempt("Observer API type-check",observer_surface)
+            if not (route_ok and smoke_ok and api_ok):
+                raise Incomplete("Incomplete simulator qualification")
+            print("All required simulator stages returned successfully. Cleanup pending.")
         finally:
             os.chdir(ROOT)
 
@@ -238,7 +314,7 @@ def smoke(root, device, version):
     try:
         run_smoke(root, command, device, version)
     finally:
-        run("xcrun", "simctl", "shutdown", device)
+        run("xcrun", "simctl", "shutdown", device, timeout=40)
 
 
 if __name__ == "__main__":
