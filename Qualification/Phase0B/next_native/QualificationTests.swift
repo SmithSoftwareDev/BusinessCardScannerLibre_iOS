@@ -81,6 +81,22 @@ final class QualificationTests: XCTestCase {
         XCTFail("QualificationSignal " + reason, file: #filePath, line: line)
     }
     private func record(_ line: String) { rows.append(line) }
+    // Non-secret, guest-bound coverage witnesses. Never output raw environment data.
+    private func mark(_ signature: String, closing receipt: Data? = nil) {
+        guard let guest = ProcessInfo.processInfo.environment["SIMULATOR_UDID"],
+              UUID(uuidString: guest) != nil else { return } // Missing markers block host verification.
+        let name = String(signature.prefix { $0 != "(" })
+        let edge = receipt == nil ? "open" : "close"
+        let binding = receipt.map { digest($0) } ?? ""
+        for (lane, handle) in [("o", FileHandle.standardOutput), ("e", FileHandle.standardError)] {
+            let key = ["QTrace6", guest.lowercased(), name, lane, edge, binding].joined(separator: "|")
+            let token = digest(Data(key.utf8))
+            let line = "QTrace6/\(name)/\(lane)/\(edge)/\(token)\n"
+            do { try handle.write(contentsOf: Data(line.utf8)) }
+            catch { return } // Never publish an exception. A partial stream cannot qualify.
+        }
+    }
+
     private func seal(_ signature: String) {
         let name = String(signature.prefix { $0 != "(" })
         let text = (["BCSL2 " + name] + rows).joined(separator: "\n") + "\n"
@@ -88,10 +104,12 @@ final class QualificationTests: XCTestCase {
         evidence.lifetime = .keepAlways
         evidence.name = "BCSL-" + name + ".txt"
         add(evidence)
+        mark(signature, closing: Data(text.utf8))
         rows.removeAll()
     }
 
     func testSelectedFixtureAndDerivative() throws {
+        mark(#function)
         defer { seal(#function) }
         let value = try first.read()
         let image = try XCTUnwrap(CGImageSourceCreateWithData(value as CFData, nil))
@@ -150,6 +168,7 @@ final class QualificationTests: XCTestCase {
     }
 
     func testDetachedVCardCountAndLabelsSmoke() throws {
+        mark(#function)
         defer { seal(#function) }
         let before = CNContactStore.authorizationStatus(for: .contacts)
         defer {
@@ -206,6 +225,7 @@ final class QualificationTests: XCTestCase {
     }
 
     func testCoreDataInlineOrExternalRoundTrip() throws {
+        mark(#function)
         defer { seal(#function) }
         for inline in [true, false] {
             do { try roundTrip(inline: inline) }
@@ -419,6 +439,8 @@ final class QualificationTests: XCTestCase {
         }
         for item in targets { frame(item.expected, 3, 3, (0,128,230)) }
         for box in found { frame(box, 0, 2, (230,64,0)) }
+        // Independent pre-encoding reference only. Original PNG checks remain mandatory.
+        record("\(label) annotatedRGBA=\(digest(Data(rgba)))")
         let provider = try XCTUnwrap(CGDataProvider(data: Data(rgba) as CFData))
         let image = try XCTUnwrap(CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
             bytesPerRow: w*4, space: space, bitmapInfo: CGBitmapInfo(rawValue: flags), provider: provider,
@@ -450,6 +472,7 @@ final class QualificationTests: XCTestCase {
 
     // Six attempts on the same calibration side. No across-card tuning or accuracy estimate.
     func testVisionCleanD01Smoke() throws {
+        mark(#function)
         defer { seal(#function) }
         let bytes = try first.read()
         let revision = VNRecognizeTextRequestRevision3
@@ -512,6 +535,7 @@ final class QualificationTests: XCTestCase {
 
     // Transaction boundaries in one process. A process death is a separate experiment.
     func testReceiptReopenBoundaries() throws {
+        mark(#function)
         defer { seal(#function) }
         for inline in [true, false] {
             for boundary in ["beforeSave", "afterSave", "reassign", "delete"] {
@@ -671,6 +695,7 @@ final class QualificationTests: XCTestCase {
     }
 
     func testImageInputRefusals() throws {
+        mark(#function)
         defer { seal(#function) }
         func permitted(_ w: Int, _ h: Int) -> Bool {
             w > 0 && h > 0 && w <= 16_384 && h <= 16_384 && w <= 64_000_000 / h

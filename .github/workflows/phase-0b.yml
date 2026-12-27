@@ -24,7 +24,7 @@ jobs:
       github.event_name == 'push' &&
       github.event.created == false && github.event.deleted == false &&
       github.event.forced == false &&
-      github.event.before == 'd31549601fc946fe577d3428398aa3ea88b3f5d5' &&
+      github.event.before == '4da2bb72c2b973545e2c7d60d33546ad99fae190' &&
       github.event.after == github.sha
     runs-on: xcode-27
     timeout-minutes: 25
@@ -42,11 +42,11 @@ jobs:
           test "$RUNNER_OS" = macOS
           test "$RUNNER_ARCH" = ARM64
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = d31549601fc946fe577d3428398aa3ea88b3f5d5
+          test "$(git show -s --format=%P HEAD)" = 4da2bb72c2b973545e2c7d60d33546ad99fae190
           changes=$(git status --porcelain --untracked-files=all --ignored)
           test -z "$changes"
           git show -s --format='Clean commit %H tree %T' HEAD
-          test "$(git rev-parse HEAD:Qualification/Phase0B)" = 91e903a0a21bb525702920ccf67f2b84f39c00a9
+          test "$(git rev-parse HEAD:Qualification/Phase0B)" = d08bec30c6604555640f3efb176fbe3ef5f193d1
           git rev-parse HEAD:Qualification/Phase0B
           cd Qualification/Phase0B
           shasum -a 256 NATIVE_SHA256SUMS

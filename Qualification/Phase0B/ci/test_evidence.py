@@ -4,6 +4,7 @@ import io
 import json
 import evidence as e
 import raster
+import streams
 from functools import lru_cache
 from contextlib import redirect_stdout
 from copy import deepcopy
@@ -200,7 +201,8 @@ class TestReceipts(unittest.TestCase):
                     self.lines[3].append(f'{tag} field={field} box={coords}')
                     self.lines[3].append(f'{tag} field={field} exactCount=1 validBoxes=1 iou=1.0 match=true')
                 self.add_file(3,tag+'.png',sample())
-                self.lines[3].append(tag+' baseRGBA='+source_hash()+' profile=none roundtrip=true')
+                self.lines[3].append(tag+' baseRGBA='+source_hash()+' profile='+raster.SRGB+' roundtrip=true')
+                self.lines[3].append(tag+' annotatedRGBA='+raster.rgba_digest(raster.rgb(sample())))
                 self.lines[3].append(tag+' overlaySHA256='+sha256(sample()).hexdigest())
             self.lines[3].append(f'B17 correction={mode} completeTrials=3/3')
             for stage,n,alias in [('beforeSave',1,'R1'),('afterSave',2,'R1'),('reassign',2,'R2'),('delete',2,'absent')]:
@@ -228,7 +230,9 @@ class TestReceipts(unittest.TestCase):
 
     def check(self):
         with redirect_stdout(io.StringIO()) as output:
-            check_evidence(self.directory,self.fixtures,self.times,"synthetic")
+            tokens = {(m,l):streams.challenge("synthetic",m,l,"close",sha256(p.read_bytes()).hexdigest())
+                      for m,p in zip(METHODS,self.paths) for l in "oe"}
+            check_evidence(self.directory,self.fixtures,self.times,"synthetic",tokens=tokens)
         return output.getvalue()
 
     def mutate(self,i,old,new):

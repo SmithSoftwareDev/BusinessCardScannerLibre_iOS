@@ -11,11 +11,12 @@ import shutil
 import subprocess
 import sys
 import time
+import streams
 from tempfile import TemporaryDirectory
 
 from evidence import (BehaviorMismatch, BuildFailure, Capability, Incomplete, ReviewRequired,
                       check_evidence, check_tests, describe_export, no_duplicates,
-                      reject_unattributed, require)
+                      METHODS, require)
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -201,13 +202,25 @@ def build(root, scheme, device):
     return command
 
 
+def remaining(maximum):
+    left = 1320 - (time.monotonic()-START)
+    if left < 1:
+        raise streams.Refusal("time-budget")
+    return min(left, maximum)
+
+
 def run_smoke(root, command, device, version):
     result_path = root / "Smoke.xcresult"
     attachments = root / "attachments"
-    result = run(*command, "-parallel-testing-enabled", "NO", "-resultBundlePath", result_path,
-                 "test-without-building", timeout=480, check=False)
-    print("Smoke test-without-building exit", result.returncode)
-    console = result.stdout + "\n" + result.stderr
+    args = (*command, "-parallel-testing-enabled", "NO", "-resultBundlePath", result_path,
+            "test-without-building")
+    try:
+        result = streams.capture(args, remaining(480), 8*1024*1024)
+        print("Smoke test-without-building exit", result.returncode)
+    except (streams.Refusal, OSError) as exc:
+        print("Test output INSTRUMENT_FAILURE", str(exc) if isinstance(exc, streams.Refusal) else "spawn")
+        result = subprocess.CompletedProcess(args, -1, b"", b"")
+    console = (result.stdout + b"\n" + result.stderr).decode("utf-8",errors="replace")
     if result.returncode:
         diagnostic(console)
     if not result_path.is_dir():
@@ -223,10 +236,20 @@ def run_smoke(root, command, device, version):
                              object_pairs_hook=no_duplicates)
         check_tests(report,summary,device,version,observed=times)
 
+    tokens = {}
     def check_console():
-        reject_unattributed(console)
-        log=run(*tool,"get","log","--type","console","--path",result_path).stdout
-        reject_unattributed(log)
+        # The inventory and transcript have a combined 90s cap inside the driver budget.
+        stop = time.monotonic()+90
+        def invoke(*args):
+            left = stop-time.monotonic()
+            if left < 1:
+                raise streams.Refusal("time-budget")
+            return streams.capture((*tool,*args), remaining(min(left,60)))
+        try:
+            tokens.update(streams.collect(result, result_path, root/"diagnostics",
+                                          device, METHODS, invoke))
+        except streams.Refusal:
+            raise ReviewRequired("Console coverage incomplete") from None
 
     inventory_ok = attempt("XCTest inventory",inventory_result)
     console_ok = attempt("Console attribution",check_console)
@@ -239,7 +262,7 @@ def run_smoke(root, command, device, version):
             raise Incomplete("No reliable six-method execution inventory")
         fixtures={p.stem:(p.stat().st_size,sha256(p.read_bytes()).hexdigest())
                   for p in Path("next_native").glob("*.bin")}
-        check_evidence(attachments,fixtures,times,device,credit=eligible)
+        check_evidence(attachments,fixtures,times,device,credit=eligible,tokens=tokens)
 
     receipts_ok = attempt("Attachment audit",exported)
     if not (eligible and receipts_ok):

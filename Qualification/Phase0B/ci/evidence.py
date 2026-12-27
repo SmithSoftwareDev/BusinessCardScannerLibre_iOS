@@ -7,12 +7,14 @@ import re
 import json
 from pathlib import Path
 import raster
+import streams
 
 
 def reject_unattributed(text):
-    # Bxx lines belong in named per-method attachments only.
-    require(not re.search(r"(?m)(?:^\s*(?:B[0-9]{2}|BCSL2)|\s(?:B[0-9]{2}(?=[\s-]|$)|BCSL2\b))",text),
-            "Unattributed reserved output")
+    try:
+        streams.screen(text)
+    except streams.Refusal:
+        raise ReviewRequired("Unattributed reserved output") from None
 
 
 METHODS = (
@@ -316,8 +318,8 @@ def check_overlay(data, source, targets, boxes, profile=None):
     try:
         pixels = raster.rgb(data,profile)
         expected = raster.annotated(source, targets, boxes)
-    except ValueError:
-        raise ReviewRequired("Overlay format or decoding error") from None
+    except raster.RasterError as exc:
+        raise ReviewRequired("Overlay "+str(exc)) from None
     if pixels != expected:
         print("Overlay changed channels",sum(x!=y for x,y in zip(pixels,expected)))
         raise ReviewRequired("Overlay pixels differ from source and geometry")
@@ -336,73 +338,114 @@ def overlap(box, field):
 
 def check_vision(console, attachments, duration):
     label = r"B17-D01-v(\d+)-correction-(true|false)-r([123])"
-    requests = measurements(console, label + r" observations=(\d+) requestSeconds=([0-9.eE+-]+)", 6)
-    versions = {row[0] for row in requests}
-    require(versions == {"3"}, "Unexpected Vision revision")
-    trials = {(requests[0][0], mode, number) for mode in ("true", "false") for number in "123"}
-    require({row[:3] for row in requests} == trials
-            and all(math.isfinite(float(r[4])) and float(r[4]) >= 0 for r in requests),
-            "Invalid Vision trial set or time")
-    overlays = measurements(console, label + r" overlaySHA256=([0-9a-f]{64})", 6)
-    require({row[:3] for row in overlays} == trials, "Incorrect overlay trial set")
-    require(sum(float(r[4]) for r in requests) <= duration + 0.001, "Request time exceeds test")
-    require(len(attachments) == 6, "Missing or duplicate attachment")
-    observed = {r[:3]:int(r[3]) for r in requests}
-    for t in trials:
-        require(0 <= observed[t] <= 1000, "Unexpected observation count")
+    trials = [("3",m,n) for m in ("false","true") for n in "123"]
     field = label + r" field=(work|mobile|email)"
-    rows = measurements(console, field + r" exactCount=(\d+) validBoxes=(\d+) iou=([0-9.eE+-]+) match=(true|false)", 18)
+    requests = measurements(console, label + r" observations=(\d+) requestSeconds=([0-9.eE+-]+)")
+    overlays = measurements(console, label + r" overlaySHA256=([0-9a-f]{64})")
+    annotated = measurements(console, label + r" annotatedRGBA=([0-9a-f]{64})")
+    traces = measurements(console, label + r" baseRGBA=([0-9a-f]{64}) profile=([0-9a-f]{64}|none) roundtrip=(true|false)")
+    rows = measurements(console, field + r" exactCount=(\d+) validBoxes=(\d+) iou=([0-9.eE+-]+) match=(true|false)")
     boxes = measurements(console, field + r" box=([0-9.eE+-]+),([0-9.eE+-]+),([0-9.eE+-]+),([0-9.eE+-]+)")
-    require({r[:4] for r in rows} == {(*trial, name) for trial in trials for name in ("work", "mobile", "email")},
-            "Unexpected Vision field results")
-    require(Counter(r[:4] for r in boxes) == Counter({r[:4]: int(r[5]) for r in rows}),
-            "Missing or duplicate Vision geometry")
-    first_boxes = {}
-    for box in boxes:
-        x, y, w, h = map(float, box[4:])
-        require(x >= 0 and y >= 0 and w > 0 and h > 0 and x + w <= 1050.000001 and y + h <= 600.000001,
-                "Invalid Vision geometry")
-        first_boxes.setdefault(box[:4], (x, y, w, h))
-    clean = set(trials)
-    for row in rows:
-        exact, valid, iou, flag = row[4:]
-        require(0 <= float(iou) <= 1 and int(valid) <= int(exact), "Invalid Vision result")
-        computed = overlap(first_boxes[row[:4]], row[3]) if int(valid) else 0
-        require(math.isclose(float(iou), computed, abs_tol=1e-9), "Vision geometry contradicts overlap")
-        match = exact == valid == "1" and float(iou) >= 0.50
-        require(match == (flag == "true"), "Inconsistent spatial match")
-        if not match:
-            clean.discard(row[:3])
+    totals = measurements(console, r"B17 correction=(true|false) completeTrials=([0-3])/3")
     root = Path(__file__).resolve().parents[1]
     source = (root / "next_native/D01.bin").read_bytes()
     truth = json.loads((root / "truth/images.json").read_text())
     ref = next(r for r in truth if r["bundled"] == "D01.bin")
     require(sha256(source).hexdigest() == ref["sha256"], "Changed reference")
     guides = [(l,t,r-l,b-t) for l,t,r,b in ref["printed_boxes"][4:7]]
-    require(all(overlap(box, field) == 1 for box,field in zip(guides, ("work","mobile","email"))),
-            "Frozen box disagreement")
-    traces = measurements(console, label + r" baseRGBA=([0-9a-f]{64}) profile=([0-9a-f]{64}|none) roundtrip=(true|false)",6)
-    require({r[:3] for r in traces}==trials and len({r[4] for r in traces})==1, "Inconsistent image pipeline")
+    names = ("work","mobile","email")
+    require(len(guides)==3 and all(overlap(b,k)==1 for b,k in zip(guides,names)), "Frozen box disagreement")
     actual = raster.rgb(source)
     original = raster.rgba_digest(actual)
-    if any(r[3]!=original for r in traces):
-        flipped = raster.rgba_digest(b"".join(actual[i:i+3150] for i in range(len(actual)-3150,-1,-3150)))
-        print("Native base disagreement, vertical inversion",all(r[3]==flipped for r in traces))
-        raise ReviewRequired("D01 base rendering mismatch")
-    require(all(r[5]=="true" for r in traces),"Native PNG replay mismatch")
-    for version,mode,num,digest in overlays:
-        t = (version,mode,num)
-        require(sum(int(r[4]) for r in rows if r[:3] == t) <= observed[t],
-                "More exact top results than observations")
-        name = f"B17-D01-v{version}-correction-{mode}-r{num}.png"
-        require(name in attachments and sha256(attachments[name]).hexdigest() == digest,
-                "Missing or misattributed overlay")
-        found = [tuple(map(float, b[4:])) for b in boxes if b[:3] == t]
-        check_overlay(attachments[name], source, guides, found, traces[0][4])
-    totals = measurements(console, r"B17 correction=(true|false) completeTrials=([0-3])/3", 2)
-    require(set(totals) == {(m, str(sum(t[1] == m for t in clean))) for m in ("true", "false")},
-            "Inconsistent trial summary")
-    if not any(n == "3" for _, n in totals):
+    flipped = raster.rgba_digest(b"".join(actual[i:i+3150] for i in range(len(actual)-3150,-1,-3150)))
+
+    def slot(items,t):
+        subset = [r for r in items if r[:3]==t]
+        return subset[0] if len(subset)==1 else None
+
+    def geometry(t):
+        request = slot(requests,t)
+        require(request and int(request[3])<=1000, "observations")
+        elapsed = float(request[4])
+        require(math.isfinite(elapsed) and elapsed>=0, "time")
+        answers = [r for r in rows if r[:3]==t]
+        require(Counter(r[3] for r in answers)==Counter(names), "fields")
+        coords = [r for r in boxes if r[:3]==t]
+        require(Counter(r[3] for r in coords)==Counter({r[3]:int(r[5]) for r in answers}), "box-count")
+        require(sum(int(r[4]) for r in answers)<=int(request[3]), "observation-count")
+        first,found = {},[]
+        for r in coords:
+            x,y,w,h = map(float,r[4:])
+            require(x>=0 and y>=0 and w>0 and h>0 and x+w<=1050.000001 and y+h<=600.000001, "box")
+            found.append((x,y,w,h))
+            first.setdefault(r[3],found[-1])
+        clean = True
+        for r in answers:
+            exact,valid,iou,flag = r[4:]
+            require(0<=float(iou)<=1 and int(valid)<=int(exact), "field-count")
+            computed = overlap(first[r[3]],r[3]) if int(valid) else 0
+            require(math.isclose(float(iou),computed,abs_tol=1e-9), "overlap")
+            match = exact==valid=="1" and float(iou)>=0.50
+            require(match==(flag=="true"), "match")
+            clean &= match
+        return clean,elapsed,raster.annotated(source,guides,found)
+
+    # A bad slot never short-circuits the other five or hides either summary.
+    ok = (len(attachments)==6 and not console.left and
+          all(r[:3] in trials for seq in (requests,overlays,annotated,traces,rows,boxes) for r in seq))
+    elapsed, hits = 0., {}
+    for t in trials:
+        _,mode,number = t
+        png = attachments.get(f"B17-D01-v3-correction-{mode}-r{number}.png")
+        trace,frame,digest = (slot(items,t) for items in (traces,annotated,overlays))
+        reasons = []
+        expected = None
+        try:
+            hits[t],seconds,expected = geometry(t)
+            elapsed += seconds
+        except ReviewRequired as error:
+            reasons.append(str(error))
+        except (ValueError,OverflowError):
+            reasons.append("geometry-input")
+        if not trace:
+            reasons.append("trace-count")
+        else:
+            if trace[3]!=original:
+                reasons.append("base-inverted" if trace[3]==flipped else "base-mismatch")
+            if trace[4]!=raster.SRGB:
+                reasons.append("profile-unknown")
+            if trace[5]!="true":
+                reasons.append("native-replay")
+        if not frame or expected is None or frame[3]!=raster.rgba_digest(expected):
+            reasons.append("preencode-unverified")
+        if not png:
+            reasons.append("missing-or-unsafe-file")
+        else:
+            if not digest or sha256(png).hexdigest()!=digest[3]:
+                reasons.append("png-binding")
+            try:
+                pixels = raster.rgb(png,trace[4] if trace else "none")
+                if expected is None:
+                    reasons.append("no-reference")
+                elif pixels!=expected:
+                    reasons.append("pixel-difference")
+                    print("Overlay changed channels",sum(a!=b for a,b in zip(pixels,expected)))
+                if not frame or raster.rgba_digest(pixels)!=frame[3]:
+                    reasons.append("replay-disagreement")
+            except raster.RasterError as error:
+                reasons.append(str(error))
+        print("Overlay slot",mode,number,"native",trace[5] if trace else "unknown",
+              "refused" if reasons else "consistent",",".join(reasons) or "exact")
+        ok &= not reasons
+    for mode in ("false","true"):
+        count = [v for t,v in hits.items() if t[1]==mode]
+        values = [n for m,n in totals if m==mode]
+        agrees = len(count)==3 and values==[str(sum(count))]
+        print("Trial arithmetic",mode,"complete",sum(count),"evaluated",len(count),"summary",agrees)
+        ok &= agrees
+    require(ok and math.isfinite(duration) and duration>=0 and elapsed<=duration+0.001,
+            "Vision evidence incomplete")
+    if not any(n=="3" for _,n in totals):
         raise BehaviorMismatch("No verified fixed-setting triple")
 
 
@@ -462,7 +505,7 @@ def describe_export(directory,device):
 def export_by_test(directory,device):
     groups=describe_export(directory,device)
     require(len(groups)==len(METHODS),"Attachment group count")
-    used, mapped, device_names = {"manifest.json"}, {}, set()
+    used, mapped, device_names, absent = {"manifest.json"}, {}, set(), set()
     for group in groups:
         require(set(group)==GROUP,"Unsupported attachment group schema")
         ident = group["testIdentifier"].removesuffix("()")
@@ -479,15 +522,20 @@ def export_by_test(directory,device):
                             for m in ("true","false") for n in "123")
         bucket={}
         entries=group["attachments"]
-        require(type(entries) is list and len(entries)==len(expected),"Attachment count")
+        vision = method==METHODS[3]
+        require(type(entries) is list and (1<=len(entries)<=13 if vision
+                else len(entries)==len(expected)),"Attachment count")
         for entry in entries:
-            require(set(entry)==ENTRY,"Unsupported attachment metadata")
-            require(entry["deviceId"].lower()==device.lower() and entry["configurationName"]=="Test Scheme Action"
-                    and entry["isAssociatedWithFailure"] is False, "Attachment destination or failure mismatch")
-            require(type(entry["deviceName"]) is str and bool(entry["deviceName"].strip()),"Missing device name")
-            device_names.add(entry["deviceName"])
-            seconds=entry["timestamp"]
-            require(type(seconds) in (int,float) and 0<seconds<1e11, "Invalid attachment timestamp")
+            # A bad named image cannot be used, but other unambiguous images remain diagnostic.
+            require(type(entry) is dict and {"exportedFileName","suggestedHumanReadableName"}<=set(entry),
+                    "Unidentifiable attachment")
+            seconds=entry.get("timestamp")
+            valid=(set(entry)==ENTRY and type(entry["deviceId"]) is str
+                   and entry["deviceId"].lower()==device.lower()
+                   and entry["configurationName"]=="Test Scheme Action"
+                   and entry["isAssociatedWithFailure"] is False
+                   and type(entry["deviceName"]) is str and bool(entry["deviceName"].strip())
+                   and type(seconds) in (int,float) and 0<seconds<1e11)
             filename=entry["exportedFileName"]
             name=entry["suggestedHumanReadableName"]
             require(re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,249}",filename)
@@ -498,17 +546,36 @@ def export_by_test(directory,device):
                       "knownStem",any(name.startswith(k.rsplit(".",1)[0]) for k in expected),
                       "extension",next((x for x in ("txt","png","bin","data","dat") if name.endswith("."+x)),"other"))
                 raise ReviewRequired("Unexpected attachment name")
-            require(keys[0] not in bucket,"Repeated attachment")
             key=keys[0]
+            valid=valid and key not in bucket
             used.add(filename)
             p=directory/filename
-            require(not p.is_symlink() and p.is_file() and p.stat().st_nlink==1
-                    and 0<p.stat().st_size<=(4*1024*1024 if key.endswith(".png") else 65536),
-                    "Invalid exported attachment")
+            if vision and key.endswith(".png"):
+                # Keep the exact slot, quarantine its bytes and refuse in check_vision.
+                bucket[key]=None
+                if p.is_symlink():
+                    continue
+                if not p.exists():
+                    absent.add(filename)
+                    continue
+                if not valid:
+                    print("Quarantined image metadata or duplicate")
+                    continue
+                if not p.is_file() or p.stat().st_nlink!=1 or not 0<p.stat().st_size<=4*1024*1024:
+                    continue
+            else:
+                require(valid,"Invalid attachment metadata or duplicate")
+                require(not p.is_symlink() and p.is_file() and p.stat().st_nlink==1
+                        and 0<p.stat().st_size<=65536,"Invalid exported attachment")
+            device_names.add(entry["deviceName"])
             bucket[key]=p.read_bytes()
+        if vision:
+            for name in expected-set(bucket):
+                require(name.endswith(".png"),"Missing Vision receipt")
+                bucket[name]=None
         require(set(bucket)==expected,"Attachment inventory")
         mapped[method]=bucket
-    require(len(device_names)==1 and {p.name for p in directory.iterdir()}==used,"Unattributed attachment")
+    require(len(device_names)==1 and {p.name for p in directory.iterdir()}==used-absent,"Unattributed attachment")
     return mapped
 
 
@@ -528,12 +595,19 @@ def check_inputs(records):
                         for k in ("valid","empty","truncated","garbage","oversized")}, "Input screen mismatch")
 
 
-def check_evidence(directory, fixtures, times, device, *, credit=True):
+def check_evidence(directory, fixtures, times, device, *, credit=True, tokens=None):
     groups = export_by_test(directory,device)
     checks = (lambda r,a:check_images(r,fixtures),check_pair,lambda r,a:check_storage(r,fixtures),
               lambda r,a:check_vision(r,a,times[METHODS[3]]),
               lambda r,a:check_reopens(r),lambda r,a:check_inputs(r))
-    failures = []
+    failures, completed = [], []
+    if credit:
+        try:
+            streams.bind(tokens,device,METHODS,groups)
+            print("Receipt bindings",len(tokens))
+        except (KeyError,TypeError,streams.Refusal):
+            print("Console receipt binding failed")
+            failures.append(ReviewRequired("No independent console binding"))
     for method, check in zip(METHODS,checks,strict=True):
         try:
             data = groups[method].copy()
@@ -547,14 +621,16 @@ def check_evidence(directory, fixtures, times, device, *, credit=True):
                 print("B41",state,"device acceptance withheld")
                 if state=="UNRESOLVED":
                     print("B41 INSUFFICIENT_EVIDENCE unresolved attribute or backup observation")
-            print("Verified receipt" if credit else "Diagnostic receipt only",method)
+            completed.append(method)
         except BehaviorMismatch as exc:
             print("Behavior mismatch",method)
             failures.append(exc)
         except (ReviewRequired, ValueError, OverflowError, KeyError, TypeError) as exc:
             print("Evidence incomplete",method, str(exc) if isinstance(exc,ReviewRequired) else type(exc).__name__)
             failures.append(exc)
+    for method in completed:
+        print("Verified receipt" if credit and not failures else "Diagnostic receipt only",method)
     if failures:
-        if any(isinstance(exc,BehaviorMismatch) for exc in failures):
+        if credit and all(isinstance(exc,BehaviorMismatch) for exc in failures):
             raise BehaviorMismatch("Native measurement mismatch")
         raise ReviewRequired("Evidence incomplete")
