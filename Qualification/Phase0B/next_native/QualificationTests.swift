@@ -501,16 +501,9 @@ final class QualificationTests: XCTestCase {
         // Independent pre-encoding reference only. Original PNG checks remain mandatory.
         let frameHash = digest(Data(rgba))
         record("\(label) annotatedRGBA=\(frameHash)")
-        let provider = try XCTUnwrap(CGDataProvider(data: Data(rgba) as CFData))
-        let image = try XCTUnwrap(CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
-            bytesPerRow: w*4, space: space, bitmapInfo: CGBitmapInfo(rawValue: flags), provider: provider,
-            decode: nil, shouldInterpolate: false, intent: .defaultIntent))
-        let data = NSMutableData()
-        let output = try XCTUnwrap(CGImageDestinationCreateWithData(data as CFMutableData, "public.png" as CFString, 1, nil))
-        CGImageDestinationAddImage(output, image, nil)
-        guard CGImageDestinationFinalize(output) else { throw ProbeError.badDimensions }
+        let data = try XCTUnwrap(CalibrationPNG.firstEncoding(rgba))
         // Check Apple interpretation independently of the host's bounded PNG reader.
-        let encoded = try XCTUnwrap(CGImageSourceCreateWithData((data as Data) as CFData, nil))
+        let encoded = try XCTUnwrap(CGImageSourceCreateWithData(data as CFData, nil))
         let replay = try XCTUnwrap(CGImageSourceCreateImageAtIndex(encoded, 0, nil))
         guard replay.width == w, replay.height == h else { throw ProbeError.badDimensions }
         var decoded = [UInt8](repeating: 0, count: w*h*4)
@@ -523,11 +516,11 @@ final class QualificationTests: XCTestCase {
         let same = decoded == rgba
         record("\(label) baseRGBA=\(baseDigest) profile=\(profile) roundtrip=\(same)")
         if !same { failure("overlayReplay") }
-        let attachment = XCTAttachment(data: data as Data, uniformTypeIdentifier: "public.png")
+        let attachment = XCTAttachment(data: data, uniformTypeIdentifier: "public.png")
         attachment.name = label + ".png"
         attachment.lifetime = .keepAlways
         add(attachment)
-        let pngHash = digest(data as Data)
+        let pngHash = digest(data)
         record("\(label) overlaySHA256=\(pngHash)")
         let properties = imageCategories(encoded, replay, profile)
         let key = ["PNG8", "testVisionCleanD01Smoke", label, pngHash, frameHash, properties]
@@ -787,5 +780,69 @@ final class QualificationTests: XCTestCase {
         XCTAssertTrue(permitted(8000,8000))
         XCTAssertFalse(permitted(8001,8000))
         XCTAssertFalse(permitted(16385,1))
+    }
+}
+
+// Disposable D01 evidence writer. No import or transcoding.
+// Input is a fresh, opaque D01 calibration frame from the known sRGB renderer.
+
+private enum CalibrationPNG {
+    static func firstEncoding(_ pixels: [UInt8]) -> Data? {
+        let width = 1050, height = 600, row = 4 * width
+        guard pixels.count == row * height,
+              stride(from: 3, to: pixels.count, by: 4).allSatisfy({ pixels[$0] == 255 })
+        else { return nil }
+        func word(_ v: UInt32) -> [UInt8] {
+            [UInt8(truncatingIfNeeded: v >> 24), UInt8(truncatingIfNeeded: v >> 16),
+             UInt8(truncatingIfNeeded: v >> 8), UInt8(truncatingIfNeeded: v)]
+        }
+        let lookup = (0..<256).map { index -> UInt32 in
+            var c = UInt32(index)
+            for _ in 0..<8 {
+                c = (c >> 1) ^ ((c & 1) == 1 ? 0xedb88320 : 0)
+            }
+            return c
+        }
+        var png = Data([137,80,78,71,13,10,26,10])
+        func emit(_ id: String, _ payload: [UInt8]) {
+            let tag = Array(id.utf8)
+            var crc: UInt32 = .max
+            for b in tag { crc = (crc >> 8) ^ lookup[Int((crc ^ UInt32(b)) & 255)] }
+            for b in payload { crc = (crc >> 8) ^ lookup[Int((crc ^ UInt32(b)) & 255)] }
+            png.append(contentsOf: word(UInt32(payload.count)))
+            png.append(contentsOf: tag)
+            png.append(contentsOf: payload)
+            png.append(contentsOf: word(~crc))
+        }
+
+        // No filtering, timestamps, path, input metadata or platform encoder defaults.
+        var raw = [UInt8]()
+        raw.reserveCapacity((row + 1) * height)
+        for y in 0..<height {
+            raw.append(0)
+            raw.append(contentsOf: pixels[(y*row)..<((y+1)*row)])
+        }
+        // RFC 1950 with byte-aligned RFC 1951 stored blocks. No optional dictionaries.
+        var stream: [UInt8] = [0x78, 0x01]
+        stream.reserveCapacity(raw.count + 256)
+        var a: UInt32 = 1, b: UInt32 = 0
+        for start in stride(from: 0, to: raw.count, by: 65535) {
+            let end = min(start + 65535, raw.count)
+            let n = UInt16(end-start)
+            let lo = UInt8(truncatingIfNeeded: n), hi = UInt8(n >> 8)
+            stream.append(contentsOf: [end == raw.count ? 1 : 0, lo, hi, ~lo, ~hi])
+            stream.append(contentsOf: raw[start..<end])
+            for value in raw[start..<end] {
+                a = (a + UInt32(value)) % 65521
+                b = (b + a) % 65521
+            }
+        }
+        stream.append(contentsOf: word((b << 16) | a))
+        emit("IHDR", word(UInt32(width)) + word(UInt32(height)) + [8,6,0,0,0])
+        emit("sRGB", [0])
+        emit("IDAT", stream)
+        emit("IEND", [])
+        guard png.count == 2_520_871 else { return nil }
+        return png
     }
 }
