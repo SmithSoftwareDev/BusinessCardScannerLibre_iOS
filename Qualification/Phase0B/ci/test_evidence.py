@@ -4,6 +4,7 @@ import io
 import json
 import evidence as e
 import raster
+import png_probe
 import streams
 from functools import lru_cache
 from contextlib import redirect_stdout
@@ -204,6 +205,10 @@ class TestReceipts(unittest.TestCase):
                 self.lines[3].append(tag+' baseRGBA='+source_hash()+' profile='+raster.SRGB+' roundtrip=true')
                 self.lines[3].append(tag+' annotatedRGBA='+raster.rgba_digest(raster.rgb(sample())))
                 self.lines[3].append(tag+' overlaySHA256='+sha256(sample()).hexdigest())
+                props = "match.same.absent.absent.absent.absent.absent.plain.clear"
+                ticket = png_probe.binding(tag, sha256(sample()).hexdigest(),
+                                           raster.rgba_digest(raster.rgb(sample())), props)
+                self.lines[3].append(f"{tag} imageIO={props} binding={ticket}")
             self.lines[3].append(f'B17 correction={mode} completeTrials=3/3')
             for stage,n,alias in [('beforeSave',1,'R1'),('afterSave',2,'R1'),('reassign',2,'R2'),('delete',2,'absent')]:
                 placed=0 if mode=='true' else 1 if stage=='delete' else 2

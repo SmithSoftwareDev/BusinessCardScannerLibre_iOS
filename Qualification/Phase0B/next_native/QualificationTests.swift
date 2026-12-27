@@ -4,6 +4,7 @@
 #error("BCSL qualification requires an iOS Simulator.")
 #endif
 import Foundation
+import CoreFoundation
 import XCTest
 import CryptoKit
 import ImageIO
@@ -407,6 +408,64 @@ final class QualificationTests: XCTestCase {
         return intersection / (r.width*r.height + expected.width*expected.height - intersection)
     }
 
+    // Fixed categories only. Never stringify source properties or dictionary keys.
+    private func imageCategories(_ source: CGImageSource, _ image: CGImage,
+                                 _ profile: String) -> String {
+        guard CGImageSourceGetCount(source) == 1,
+              CGImageSourceGetStatus(source) == .statusComplete,
+              let p = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        else { return "unavailable" }
+        let ex = p[kCGImagePropertyExifDictionary] as? [CFString: Any]
+        let tf = p[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        if (p[kCGImagePropertyExifDictionary] != nil && ex == nil) ||
+           (p[kCGImagePropertyTIFFDictionary] != nil && tf == nil) { return "unavailable" }
+        let ef = ex ?? [:], ti = tf ?? [:]
+        let ek: Set<CFString> = [kCGImagePropertyExifPixelXDimension, kCGImagePropertyExifPixelYDimension,
+            kCGImagePropertyExifColorSpace, kCGImagePropertyExifVersion]
+        let tk: Set<CFString> = [kCGImagePropertyTIFFOrientation, kCGImagePropertyTIFFXResolution,
+            kCGImagePropertyTIFFYResolution, kCGImagePropertyTIFFResolutionUnit]
+        let extra = p[kCGImagePropertyGPSDictionary] != nil || p[kCGImagePropertyIPTCDictionary] != nil ||
+            !ef.keys.allSatisfy { ek.contains($0) } || !ti.keys.allSatisfy { tk.contains($0) }
+        let replay = (image.colorSpace?.copyICCData() as Data?).map(digest)
+        let shape = image.width == 1050 && image.height == 600 && image.bitsPerComponent == 8 &&
+            image.colorSpace?.model == .rgb
+        let fields: [Any?] = [
+            p[kCGImagePropertyPixelWidth], p[kCGImagePropertyPixelHeight], p[kCGImagePropertyDepth],
+            p[kCGImagePropertyOrientation], ti[kCGImagePropertyTIFFOrientation],
+            ef[kCGImagePropertyExifColorSpace], ef[kCGImagePropertyExifPixelXDimension],
+            ef[kCGImagePropertyExifPixelYDimension], ti[kCGImagePropertyTIFFXResolution],
+            ti[kCGImagePropertyTIFFYResolution], ti[kCGImagePropertyTIFFResolutionUnit]]
+        return classifyProperties(fields, shape, replay, profile, ex != nil, tf != nil, extra)
+    }
+
+    private func classifyProperties(_ fields: [Any?], _ shape: Bool, _ replay: String?,
+                                    _ profile: String, _ exif: Bool, _ tiff: Bool,
+                                    _ extra: Bool) -> String {
+        guard fields.count == 11 else { return "unavailable" }
+        func number(_ index: Int) -> Double? {
+            guard let n = fields[index] as? NSNumber,
+                  CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite else { return nil }
+            return n.doubleValue
+        }
+        func one(_ index: Int) -> String {
+            if fields[index] == nil { return "absent" }
+            return number(index) == 1 ? "one" : "other"
+        }
+        let bounds = shape && number(0) == 1050 && number(1) == 600 && number(2) == 8
+        let pixels = (fields[6] == nil && fields[7] == nil) ? "absent" :
+            (number(6) == 1050 && number(7) == 600 ? "match" : "other")
+        let density: String
+        if fields[8...10].allSatisfy({ $0 == nil }) { density = "absent" }
+        else if let x = number(8), let y = number(9), let u = number(10),
+                x > 0 && x == y && [1.0, 2.0, 3.0].contains(u) { density = "square" }
+        else { density = "other" }
+        let scope = exif ? (tiff ? "both" : "exif") : (tiff ? "tiff" : "plain")
+        return [bounds ? "match" : "other",
+                replay == nil ? "absent" : (replay == profile ? "same" : "other"),
+                one(3), one(4), one(5), pixels, density, scope, extra ? "extra" : "clear"]
+            .joined(separator: ".")
+    }
+
     private func attachOverlay(_ bytes: Data, _ found: [CGRect], _ label: String) throws {
         let input = try XCTUnwrap(CGImageSourceCreateWithData(bytes as CFData, nil))
         let base = try XCTUnwrap(CGImageSourceCreateImageAtIndex(input, 0, nil))
@@ -440,7 +499,8 @@ final class QualificationTests: XCTestCase {
         for item in targets { frame(item.expected, 3, 3, (0,128,230)) }
         for box in found { frame(box, 0, 2, (230,64,0)) }
         // Independent pre-encoding reference only. Original PNG checks remain mandatory.
-        record("\(label) annotatedRGBA=\(digest(Data(rgba)))")
+        let frameHash = digest(Data(rgba))
+        record("\(label) annotatedRGBA=\(frameHash)")
         let provider = try XCTUnwrap(CGDataProvider(data: Data(rgba) as CFData))
         let image = try XCTUnwrap(CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
             bytesPerRow: w*4, space: space, bitmapInfo: CGBitmapInfo(rawValue: flags), provider: provider,
@@ -467,7 +527,12 @@ final class QualificationTests: XCTestCase {
         attachment.name = label + ".png"
         attachment.lifetime = .keepAlways
         add(attachment)
-        record("\(label) overlaySHA256=\(digest(data as Data))")
+        let pngHash = digest(data as Data)
+        record("\(label) overlaySHA256=\(pngHash)")
+        let properties = imageCategories(encoded, replay, profile)
+        let key = ["PNG8", "testVisionCleanD01Smoke", label, pngHash, frameHash, properties]
+            .joined(separator: "|")
+        record("\(label) imageIO=\(properties) binding=\(digest(Data(key.utf8)))")
     }
 
     // Six attempts on the same calibration side. No across-card tuning or accuracy estimate.

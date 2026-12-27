@@ -7,6 +7,7 @@ import re
 import json
 from pathlib import Path
 import raster
+import png_probe
 import streams
 
 
@@ -246,13 +247,14 @@ class Records:
         require(not self.left, "Unexpected or malformed evidence row")
 
 
-def measurements(console, pattern, count=None):
+def measurements(console, pattern, count=None, *, echo=True):
     hits, rest = [], []
     for line in console.left:
         m = re.fullmatch(pattern.replace(r"\d+", r"\d{1,9}"), line)
         if m:
             hits.append(m.groups())
-            print(line)
+            if echo:
+                print(line)
         else:
             rest.append(line)
     console.left = rest
@@ -342,6 +344,8 @@ def check_vision(console, attachments, duration):
     field = label + r" field=(work|mobile|email)"
     requests = measurements(console, label + r" observations=(\d+) requestSeconds=([0-9.eE+-]+)")
     overlays = measurements(console, label + r" overlaySHA256=([0-9a-f]{64})")
+    apple_rows = measurements(console, label + r" imageIO=(" + png_probe.APPLE +
+                              r") binding=([0-9a-f]{64})", echo=False)
     annotated = measurements(console, label + r" annotatedRGBA=([0-9a-f]{64})")
     traces = measurements(console, label + r" baseRGBA=([0-9a-f]{64}) profile=([0-9a-f]{64}|none) roundtrip=(true|false)")
     rows = measurements(console, field + r" exactCount=(\d+) validBoxes=(\d+) iou=([0-9.eE+-]+) match=(true|false)")
@@ -392,7 +396,7 @@ def check_vision(console, attachments, duration):
 
     # A bad slot never short-circuits the other five or hides either summary.
     ok = (len(attachments)==6 and not console.left and
-          all(r[:3] in trials for seq in (requests,overlays,annotated,traces,rows,boxes) for r in seq))
+          all(r[:3] in trials for seq in (requests,overlays,annotated,traces,rows,boxes,apple_rows) for r in seq))
     elapsed, hits = 0., {}
     for t in trials:
         _,mode,number = t
@@ -418,6 +422,23 @@ def check_vision(console, attachments, duration):
                 reasons.append("native-replay")
         if not frame or expected is None or frame[3]!=raster.rgba_digest(expected):
             reasons.append("preencode-unverified")
+        # Verify the new row against the actual attachment and expected frame.
+        # Neither a digest match nor a secondary reading can remove a refusal.
+        label_key = f"B17-D01-v3-correction-{mode}-r{number}"
+        apple = slot(apple_rows,t)
+        properties = "unavailable"
+        state = "missing-or-duplicate"
+        if apple:
+            state = "unbound"
+            if (png and frame and expected is not None and digest and
+                    sha256(png).hexdigest() == digest[3] and
+                    frame[3] == raster.rgba_digest(expected) and
+                    png_probe.binding(label_key, digest[3], frame[3], apple[3]) == apple[4]):
+                properties = apple[3]
+                state = png_probe.apple_state(properties)
+        print("ImageIO slot",mode,number,state,properties)
+        if state != "observed":
+            reasons.append("imageio-" + state)
         if not png:
             reasons.append("missing-or-unsafe-file")
         else:
@@ -425,6 +446,8 @@ def check_vision(console, attachments, duration):
                 reasons.append("png-binding")
             try:
                 pixels = raster.rgb(png,trace[4] if trace else "none")
+                if state == "observed" and properties.split(".")[7] != "plain":
+                    reasons.append("imageio-unexplained-directory")
                 if expected is None:
                     reasons.append("no-reference")
                 elif pixels!=expected:
@@ -434,6 +457,9 @@ def check_vision(console, attachments, duration):
                     reasons.append("replay-disagreement")
             except raster.RasterError as error:
                 reasons.append(str(error))
+                if str(error) == png_probe.REFUSAL:
+                    boundary = "untrusted" if len(reasons) > 1 else "slot-bound"
+                    print("PNG diagnostic",mode,number,boundary,png_probe.report(png,expected,properties))
         print("Overlay slot",mode,number,"native",trace[5] if trace else "unknown",
               "refused" if reasons else "consistent",",".join(reasons) or "exact")
         ok &= not reasons
