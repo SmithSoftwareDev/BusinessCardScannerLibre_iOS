@@ -3,7 +3,7 @@ name: Phase 0B simulator qualification
 on:
   push:
     branches:
-      - qualification/phase-0b-native
+      - qualification/phase-0b-ios26-v15
 
 permissions:
   contents: read
@@ -19,14 +19,14 @@ jobs:
       github.repository_id == '1512076639' &&
       github.repository_owner_id == '371015829' &&
       github.event.repository.visibility == 'public' &&
-      github.ref == 'refs/heads/qualification/phase-0b-native' &&
+      github.ref == 'refs/heads/qualification/phase-0b-ios26-v15' &&
       github.run_attempt == '1' &&
       github.event_name == 'push' &&
-      github.event.created == false && github.event.deleted == false &&
-      github.event.forced == false &&
-      github.event.before == '17f5ba53d6af15841aebad69e289baa82b173fa1' &&
+      toJSON(github.event.created) == 'true' && toJSON(github.event.deleted) == 'false' &&
+      toJSON(github.event.forced) == 'false' &&
+      toJSON(github.event.before) == '"0000000000000000000000000000000000000000"' &&
       github.event.after == github.sha
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,19 +34,23 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 2
-      - name: Check observer API and measure process restart
+      - name: Type-check observer and measure iOS 26.5 restart
         shell: bash
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$RUNNER_OS" = macOS
           test "$RUNNER_ARCH" = ARM64
+          test "$GITHUB_REF" = refs/heads/qualification/phase-0b-ios26-v15
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+          test -x "$DEVELOPER_DIR/usr/bin/xcodebuild"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = 17f5ba53d6af15841aebad69e289baa82b173fa1
+          test "$(git show -s --format=%P HEAD)" = b03c2260256945f24e9f5725f4a528639c30ee66
           changes=$(git status --porcelain --untracked-files=all --ignored)
           test -z "$changes"
           git show -s --format='Clean commit %H tree %T' HEAD
-          test "$(git rev-parse HEAD:Qualification/Phase0B)" = a94100b0e61c9771142f9a04bb00f899b764f032
+          test "$(git rev-parse HEAD:Qualification/Phase0B)" = 1c75777a4f6078785faaad8d0f7b01114556d2c3
           git rev-parse HEAD:Qualification/Phase0B
           cd Qualification/Phase0B
           shasum -a 256 NATIVE_SHA256SUMS

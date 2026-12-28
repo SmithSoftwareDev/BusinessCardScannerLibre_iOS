@@ -232,7 +232,7 @@ def prepare(device, app):
     measured("boot", q.run, "xcrun", "simctl", "boot", device)
     measured("bootstatus", q.run, "xcrun", "simctl", "bootstatus", device, timeout=150)
     measured("install", q.run, "xcrun", "simctl", "install", device, str(app), timeout=180)
-    docs = measured("initial-container", container, device, timeout=30)
+    docs = measured("initial-container", container, device, timeout=90)
     require(not list(docs.iterdir()))
     return docs
 
@@ -268,9 +268,11 @@ def trial(device, work, docs, case, used):
     evidence = []
     try:
         for role in ROLES:
-            STEP = case[0] + "-" + role + "-start"
+            STEP = case[0] + "-" + role + "-container"
             remaining(deadline)
             require(container(device) == docs and roots == (identity(docs), identity(directory)))
+            remaining(deadline)
+            STEP = case[0] + "-" + role + "-start"
             require((role == "seed" and held is None) or (role != "seed" and held and not held.closed))
             launch = str(uuid.uuid4())
             raw = canonical(dict(plan, store=store))
@@ -413,7 +415,7 @@ def main():
             os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
             and sys.version_info >= (3, 10) and Path.cwd() == ROOT)
     os.umask(0o077)
-    sdk = q.inventory()
+    sdk = q.inventory(restart26=True)
     with TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as dest:
         work = Path(dest)
         app = compile_probes(work)
@@ -429,13 +431,16 @@ def main():
                 require(len(used) == 44)
             except Exception as failure:
                 print("Interrupted", STEP, flush=True)
+                print("Primary", STEP, failure_kind(failure), flush=True)
                 pending = STEP, failure
             finally:
                 try:
-                    measured("shutdown", q.run, "xcrun", "simctl", "shutdown", device, timeout=30)
+                    measured("shutdown", q.run, "xcrun", "simctl", "shutdown", device, timeout=60)
                     print("Guest shut down", flush=True)
                 except Exception as failure:
-                    pending = STEP, failure
+                    print("Cleanup", STEP, failure_kind(failure), flush=True)
+                    if pending is None:
+                        pending = STEP, failure
                 # Attribute a failure leaving the guest context to deletion, even after an earlier fault.
                 STEP = "guest-delete"
         if pending is not None:
@@ -444,20 +449,24 @@ def main():
     print("Disposable storage experiment complete. 11 rows. No full-case credit.")
 
 
+def failure_kind(exc):
+    kind = "incomplete"
+    if isinstance(exc, q.BuildFailure):
+        kind = "compiler"
+    elif isinstance(exc, (q.Capability, PermissionError)):
+        kind = "platform"
+    elif isinstance(exc, Mismatch):
+        kind = "state-mismatch"
+    elif isinstance(exc, subprocess.TimeoutExpired):
+        kind = "timeout"
+    elif isinstance(exc, Missing):
+        kind = "evidence"
+    return kind
+
+
 if __name__ == "__main__":
     try:
         main()
     except Exception as exc:
-        kind = "incomplete"
-        if isinstance(exc, q.BuildFailure):
-            kind = "compiler"
-        elif isinstance(exc, (q.Capability, PermissionError)):
-            kind = "platform"
-        elif isinstance(exc, Mismatch):
-            kind = "state-mismatch"
-        elif isinstance(exc, subprocess.TimeoutExpired):
-            kind = "timeout"
-        elif isinstance(exc, Missing):
-            kind = "evidence"
-        print("HOLD", STEP, kind, flush=True)
+        print("HOLD", STEP, failure_kind(exc), flush=True)
         sys.exit(1)

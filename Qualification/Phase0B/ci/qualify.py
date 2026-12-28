@@ -73,7 +73,7 @@ def diagnostic(output):
             break
 
 
-def inventory():
+def inventory(*, restart26=False):
     result = run("/bin/sh", "next_native/inventory.sh", check=False)
     lines = result.stdout.splitlines()
     patterns = {
@@ -95,6 +95,14 @@ def inventory():
     if result.returncode:
         raise Capability("Host inventory or first-launch requirement")
     require(len(found)==len(patterns),"Incomplete host inventory")
+    if restart26:
+        # The isolated restart branch has exactly one toolchain. No fallback to the Smoke lane.
+        pins = {"architecture": "arm64", "Xcode": "26.6", "Xcode build": "17F113",
+                "Swift": "6.3.3", "SDK": "26.5", "SDK build": "23F81a"}
+        if (not re.fullmatch(r"26\.\d+(?:\.\d+)?", found["macOS"])
+                or any(found[key] != value for key, value in pins.items())):
+            raise Capability("Unexpected iOS 26 host or developer tools")
+        return found["SDK"]
     if (int(found["Swift"].split(".")[0]) < 6 or int(found["Xcode"].split(".")[0]) != 27
             or int(found["SDK"].split(".")[0]) != 27):
         raise Capability("Expected Xcode 27, Swift 6 and iOS 27 SDK")
@@ -104,6 +112,19 @@ def inventory():
 def select_runtime(sdk):
     runtimes = json.loads(run("xcrun", "simctl", "list", "-j", "runtimes").stdout)["runtimes"]
     devices = json.loads(run("xcrun", "simctl", "list", "-j", "devices", "available").stdout)["devices"]
+    if sdk == "26.5":
+        target = "com.apple.CoreSimulator.SimRuntime.iOS-26-5"
+        model = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro"
+        matches = [r for r in runtimes if r["identifier"] == target]
+        if (len(matches) != 1 or matches[0]["version"] != sdk
+                or matches[0]["buildversion"] != "23F77"
+                or matches[0]["isAvailable"] is not True or matches[0].get("availabilityError")
+                or not any(d.get("deviceTypeIdentifier") == model and d.get("isAvailable") is True
+                           and not d.get("availabilityError") for d in devices.get(target, []))):
+            raise Capability("Pinned iOS 26 simulator runtime or model unavailable")
+        # Only the type is reused. The guest itself must come from a new create operation.
+        print("Selected iOS 26.5 build 23F77 iPhone-17-Pro", flush=True)
+        return model, target, sdk
     candidates = []
     for runtime in runtimes:
         if not re.fullmatch(r"com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9-]+", runtime["identifier"]):
