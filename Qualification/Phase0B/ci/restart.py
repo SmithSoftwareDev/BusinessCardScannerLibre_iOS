@@ -209,8 +209,36 @@ def terminate(device, pid, queue):
     return round(elapsed, 4)
 
 
-def container(device):
-    value = q.run("xcrun", "simctl", "get_app_container", device, BUNDLE, "data", timeout=10).stdout.strip()
+def measured(name, command, *args, **options):
+    # Only fixed stage names and elapsed time leave the host. No paths, arguments or tool output.
+    global STEP
+    prior, STEP = STEP, name
+    print("Begin", name, flush=True)
+    start = time.monotonic_ns()
+    outcome = "incomplete"
+    try:
+        value = command(*args, **options)
+        outcome = "ok"
+        STEP = prior
+        return value
+    except subprocess.TimeoutExpired:
+        outcome = "timeout"
+        raise
+    finally:
+        print("End", name, outcome, (time.monotonic_ns() - start) // 1000000, "ms", flush=True)
+
+
+def prepare(device, app):
+    measured("boot", q.run, "xcrun", "simctl", "boot", device)
+    measured("bootstatus", q.run, "xcrun", "simctl", "bootstatus", device, timeout=150)
+    measured("install", q.run, "xcrun", "simctl", "install", device, str(app), timeout=180)
+    docs = measured("initial-container", container, device, timeout=30)
+    require(not list(docs.iterdir()))
+    return docs
+
+
+def container(device, timeout=10):
+    value = q.run("xcrun", "simctl", "get_app_container", device, BUNDLE, "data", timeout=timeout).stdout.strip()
     path = Path(value)
     require(path.is_absolute() and device.lower() in (x.lower() for x in path.parts))
     require(path.parts[-3:-1] == ("Data", "Application") and str(uuid.UUID(path.name)) == path.name.lower())
@@ -391,21 +419,28 @@ def main():
         app = compile_probes(work)
         STEP = "guest"
         with q.fresh_simulator(sdk) as (device, _):
+            pending = None
             try:
-                q.run("xcrun", "simctl", "boot", device)
-                q.run("xcrun", "simctl", "bootstatus", device, timeout=150)
-                STEP = "install"
-                q.run("xcrun", "simctl", "install", device, str(app), timeout=60)
-                docs = container(device)
-                require(not list(docs.iterdir()))
+                STEP = "initial-documents"
+                docs = prepare(device, app)
                 used = set()
                 for case in MATRIX:
                     trial(device, work, docs, case, used)
                 require(len(used) == 44)
-                STEP = "disposal"
+            except Exception as failure:
+                print("Interrupted", STEP, flush=True)
+                pending = STEP, failure
             finally:
-                q.run("xcrun", "simctl", "shutdown", device, timeout=30)
-                print("Guest shut down", flush=True)
+                try:
+                    measured("shutdown", q.run, "xcrun", "simctl", "shutdown", device, timeout=30)
+                    print("Guest shut down", flush=True)
+                except Exception as failure:
+                    pending = STEP, failure
+                # Attribute a failure leaving the guest context to deletion, even after an earlier fault.
+                STEP = "guest-delete"
+        if pending is not None:
+            STEP, problem = pending
+            raise problem
     print("Disposable storage experiment complete. 11 rows. No full-case credit.")
 
 

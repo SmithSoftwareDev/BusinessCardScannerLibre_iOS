@@ -24,7 +24,7 @@ jobs:
       github.event_name == 'push' &&
       github.event.created == false && github.event.deleted == false &&
       github.event.forced == false &&
-      github.event.before == '8635bc583e7615b37502af3e2162b14dac3fdaf8' &&
+      github.event.before == '17f5ba53d6af15841aebad69e289baa82b173fa1' &&
       github.event.after == github.sha
     runs-on: xcode-27
     timeout-minutes: 25
@@ -42,19 +42,21 @@ jobs:
           test "$RUNNER_OS" = macOS
           test "$RUNNER_ARCH" = ARM64
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = 8635bc583e7615b37502af3e2162b14dac3fdaf8
+          test "$(git show -s --format=%P HEAD)" = 17f5ba53d6af15841aebad69e289baa82b173fa1
           changes=$(git status --porcelain --untracked-files=all --ignored)
           test -z "$changes"
           git show -s --format='Clean commit %H tree %T' HEAD
-          test "$(git rev-parse HEAD:Qualification/Phase0B)" = b79fbc8c902e8fbc8aa9bd68b471b93a6ac7d9f2
+          test "$(git rev-parse HEAD:Qualification/Phase0B)" = a94100b0e61c9771142f9a04bb00f899b764f032
           git rev-parse HEAD:Qualification/Phase0B
           cd Qualification/Phase0B
           shasum -a 256 NATIVE_SHA256SUMS
           shasum -a 256 --check --status NATIVE_SHA256SUMS
           shasum -a 256 RESTART_SHA256SUMS
           shasum -a 256 --check --status RESTART_SHA256SUMS
-          python3 -B ci/restart.py
+          probe_status=0
+          python3 -B ci/restart.py || probe_status=$?
           cd ../..
           changes=$(git status --porcelain --untracked-files=all --ignored)
           test -z "$changes"
           echo 'Post-experiment source clean'
+          exit "$probe_status"
