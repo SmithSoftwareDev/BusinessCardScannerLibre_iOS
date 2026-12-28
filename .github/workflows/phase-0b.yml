@@ -24,7 +24,7 @@ jobs:
       github.event_name == 'push' &&
       github.event.created == false && github.event.deleted == false &&
       github.event.forced == false &&
-      github.event.before == 'c230b27f7220437455c77ba7b4e991ef2f447fa7' &&
+      github.event.before == '8635bc583e7615b37502af3e2162b14dac3fdaf8' &&
       github.event.after == github.sha
     runs-on: xcode-27
     timeout-minutes: 25
@@ -34,7 +34,7 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 2
-      - name: Verify source and run disposable simulator probes
+      - name: Check observer API and measure process restart
         shell: bash
         run: |
           set -euo pipefail
@@ -42,13 +42,19 @@ jobs:
           test "$RUNNER_OS" = macOS
           test "$RUNNER_ARCH" = ARM64
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = c230b27f7220437455c77ba7b4e991ef2f447fa7
+          test "$(git show -s --format=%P HEAD)" = 8635bc583e7615b37502af3e2162b14dac3fdaf8
           changes=$(git status --porcelain --untracked-files=all --ignored)
           test -z "$changes"
           git show -s --format='Clean commit %H tree %T' HEAD
-          test "$(git rev-parse HEAD:Qualification/Phase0B)" = 7c3ecd78f8dc3573a7833749c281d60bd3171c85
+          test "$(git rev-parse HEAD:Qualification/Phase0B)" = b79fbc8c902e8fbc8aa9bd68b471b93a6ac7d9f2
           git rev-parse HEAD:Qualification/Phase0B
           cd Qualification/Phase0B
           shasum -a 256 NATIVE_SHA256SUMS
           shasum -a 256 --check --status NATIVE_SHA256SUMS
-          python3 -B ci/qualify.py
+          shasum -a 256 RESTART_SHA256SUMS
+          shasum -a 256 --check --status RESTART_SHA256SUMS
+          python3 -B ci/restart.py
+          cd ../..
+          changes=$(git status --porcelain --untracked-files=all --ignored)
+          test -z "$changes"
+          echo 'Post-experiment source clean'

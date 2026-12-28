@@ -2,7 +2,19 @@
 
 Disposable qualification code for iOS Simulator. The deployment setting of 17.0 is a hypothesis. Record the actual platform, SDK, runtime build and source revision for every observation. These probes use Apple frameworks and synthetic data. The repository license applies to the original qualification code (AGPL-3.0-only).
 
-## Inputs and checks
+## Hosted restart experiment
+
+This revision selects only the independent observer type check and the disposable restart experiment. The earlier RouteA and Smoke instructions below document the preserved baseline. No earlier test is rerun by this driver.
+
+The host checks both manifests. It type-checks `restart/Observer.swift` without linking it. The only executable contains Probe, Writer and Reader. It uses a single new iPhone simulator, four distinct launches per row and three frozen synthetic inputs. No account, permission operation, Contacts access, original re-encoding, network client, signing identity, distribution or upload step belongs in the probe. The host inspects the binary and refuses signatures other than default simulator linker metadata.
+
+`ci/restart.py` predeclares eleven isolated trials. Each starts with two durable revisions and immutable receipts. Stop before context save, after external placement, or after successful save with acknowledgement withheld. Observe the selected guest process exit. Hold an old descriptor through the transition. Compare a new read-only process and a second independent launch against external intent. Preserve retired originals and ambiguous placements until guest disposal. Current live sizes exclude old revisions. Missing evidence, changed database or WAL bytes, duplicate identities, timeouts and incomplete cleanup leave qualification open.
+
+The host checks a 90-second per-row budget at stage boundaries and stops starting rows after 19 minutes 30 seconds. The workflow limit is 25 minutes. Never substitute a timeout for an exit event. Process termination does not test power loss. This experiment cannot establish actual Contacts effects, hardware protection, OS backup or complete case acceptance.
+
+## Preserved baseline
+
+### Inputs and checks
 
 From `Qualification/Phase0B` run the following checks on a machine with Python 3.10+ and Perl shasum.
 
