@@ -3,7 +3,7 @@ name: Phase 0B simulator qualification
 on:
   push:
     branches:
-      - qualification/phase-0b-ios26-v15
+      - qualification/phase-0b-ios26-v17
 
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
       github.repository_id == '1512076639' &&
       github.repository_owner_id == '371015829' &&
       github.event.repository.visibility == 'public' &&
-      github.ref == 'refs/heads/qualification/phase-0b-ios26-v15' &&
+      github.ref == 'refs/heads/qualification/phase-0b-ios26-v17' &&
       github.run_attempt == '1' &&
       github.event_name == 'push' &&
       toJSON(github.event.created) == 'true' && toJSON(github.event.deleted) == 'false' &&
@@ -41,20 +41,22 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$RUNNER_OS" = macOS
           test "$RUNNER_ARCH" = ARM64
-          test "$GITHUB_REF" = refs/heads/qualification/phase-0b-ios26-v15
+          test "$GITHUB_REF" = refs/heads/qualification/phase-0b-ios26-v17
           test "$GITHUB_RUN_ATTEMPT" = 1
           export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
           test -x "$DEVELOPER_DIR/usr/bin/xcodebuild"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = b03c2260256945f24e9f5725f4a528639c30ee66
+          test "$(git show -s --format=%P HEAD)" = dcf8f61d20d216a2de4d5d8e865573af81c6ac96
           changes=$(git status --porcelain --untracked-files=all --ignored)
           test -z "$changes"
           git show -s --format='Clean commit %H tree %T' HEAD
-          test "$(git rev-parse HEAD:Qualification/Phase0B)" = 1c75777a4f6078785faaad8d0f7b01114556d2c3
+          test "$(git rev-parse HEAD:Qualification/Phase0B)" = 6fa00e7fc887c34e01731f477a5ebebebd26bc3d
           git rev-parse HEAD:Qualification/Phase0B
           cd Qualification/Phase0B
+          printf '%s  %s\n' 922129635ffeae7b189d430b5df6414dc2680f34ca3cef48d509b2c9df60def4 NATIVE_SHA256SUMS | shasum -a 256 --check --status
           shasum -a 256 NATIVE_SHA256SUMS
           shasum -a 256 --check --status NATIVE_SHA256SUMS
+          printf '%s  %s\n' aaa4c9211a787e93aff1f2bbb47cc3fb96b90dbda1fd07d41d5ab2a1016c3d9e RESTART_SHA256SUMS | shasum -a 256 --check --status
           shasum -a 256 RESTART_SHA256SUMS
           shasum -a 256 --check --status RESTART_SHA256SUMS
           probe_status=0

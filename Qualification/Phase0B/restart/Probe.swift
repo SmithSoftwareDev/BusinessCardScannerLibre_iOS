@@ -39,20 +39,13 @@ struct Space {
     var file: URL { dir.appendingPathComponent("library.sqlite") }
     var external: Bool { plan.layout == "external" }
     var response: URL { dir.appendingPathComponent(role + ".json") }
-    init() throws {
-        let a = Array(CommandLine.arguments.suffix(4))
-        guard a.count == 4, a[0] == "bcsl", UUID(uuidString: a[1]) != nil,
-              ["seed","writer","reader","audit"].contains(a[2]),
-              UUID(uuidString: a[3]) != nil else { throw Stop.identity }
-        dir = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
-                                          appropriateFor: nil, create: false)
-            .appendingPathComponent(a[1], isDirectory: true)
-        role = a[2]
-        launch = a[3]
-        let bytes = try Data(contentsOf: dir.appendingPathComponent(role + ".plan"))
-        binding = sha(bytes)
-        plan = try JSONDecoder().decode(Plan.self, from: bytes)
-        guard plan.nonce == a[1], ["inline","external"].contains(plan.layout),
+    init(_ admitted: Admission) throws {
+        dir = admitted.dir
+        role = admitted.role
+        launch = admitted.launch
+        binding = admitted.binding
+        plan = try JSONDecoder().decode(Plan.self, from: admitted.plan)
+        guard plan.nonce == admitted.nonce, ["inline","external"].contains(plan.layout),
               !FileManager.default.fileExists(atPath: response.path),
               FileManager.default.fileExists(atPath: file.path) == (role != "seed") else {
             throw Stop.identity
@@ -112,30 +105,43 @@ func model() -> NSManagedObjectModel {
 
 @MainActor final class Session {
     var held: NSManagedObjectContext?
-    var started = false
+    private var started = false
+    private var revoked = false
+    func deactivate() {
+        if started { revoked = true }
+    }
     func start() {
         guard !started else { return }
         started = true
-        do {
-            let space = try Space()
+        Task { @MainActor in
             do {
-                let signal: Signal
-                if ["reader","audit"].contains(space.role) {
-                    signal = try inspect(space)
-                } else {
-                    signal = try write(space)
-                }
-                guard UIApplication.shared.applicationState == .active else { throw Stop.lifecycle }
-                let data = try JSONEncoder().encode(signal)
-                try data.write(to: space.response, options: [.atomic, .completeFileProtection])
-                // Remain parked with the live context retained. No save or cleanup on termination.
-            } catch {
-                let code = error as NSError
-                let failure = error is Stop ? "contract" : "platform"
-                let data = try JSONEncoder().encode(["failure": failure, "code": String(code.code)])
-                try data.write(to: space.response, options: .atomic)
+                let docs = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                                       appropriateFor: nil, create: false)
+                try await Admission.enter(documents: docs, arguments: Array(CommandLine.arguments.suffix(6)),
+                    active: { !self.revoked && UIApplication.shared.applicationState == .active },
+                    perform: self.measure)
+            } catch { return } // No admission or no trusted reply path. Host must refuse.
+        }
+    }
+    private func measure(_ admission: Admission) throws {
+        let space = try Space(admission)
+        do {
+            let signal: Signal
+            if ["reader","audit"].contains(space.role) {
+                signal = try inspect(space)
+            } else {
+                signal = try write(space)
             }
-        } catch { return } // No trusted response channel. The host must refuse the row.
+            guard UIApplication.shared.applicationState == .active else { throw Stop.lifecycle }
+            let data = try JSONEncoder().encode(signal)
+            try data.write(to: space.response, options: [.atomic, .completeFileProtection])
+            // Remain parked with the live context retained. No save or cleanup on termination.
+        } catch {
+            let code = error as NSError
+            let failure = error is Stop ? "contract" : "platform"
+            let data = try JSONEncoder().encode(["failure": failure, "code": String(code.code)])
+            try data.write(to: space.response, options: .atomic)
+        }
     }
 }
 
@@ -145,7 +151,7 @@ func model() -> NSManagedObjectModel {
     var body: some Scene {
         WindowGroup {
             Color.white.onChange(of: phase, initial: true) { _, current in
-                if current == .active { session.start() }
+                if current == .active { session.start() } else { session.deactivate() }
             }
         }
     }

@@ -17,6 +17,7 @@ import uuid
 from tempfile import TemporaryDirectory
 
 import qualify as q
+from launch_gate import Gate, Invalid
 
 BUNDLE = "org.example.bcsl.restartprobe"
 ROOT = q.ROOT
@@ -87,8 +88,13 @@ def identity(path):
 def bounded(path, limit):
     st = path.lstat()
     require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1 and st.st_size <= limit)
-    data = path.read_bytes()
-    require(len(data) == st.st_size)
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+        require(os.path.samestat(os.fstat(f.fileno()), st))
+        data = f.read(limit + 1)
+        last = os.fstat(f.fileno())
+        require(len(data) == st.st_size and last.st_nlink == 1 and
+                os.path.samestat(last, st) and os.path.samestat(last, path.lstat()) and
+                last.st_size == st.st_size and last.st_mtime_ns == st.st_mtime_ns)
     return data
 
 
@@ -282,70 +288,79 @@ def trial(device, work, docs, case, used):
             print(case[0], role, "predeclared", digest(declaration), "intent", plan["intent"],
                   "plan", digest(raw), flush=True)
             reply = directory / (role + ".json")
-            require(not reply.exists())
-            if role != "seed":
-                require(stable(sample(directory, case, previous, role)) == before)
-            out = q.run("xcrun", "simctl", "launch", device, BUNDLE, "bcsl", nonce, role, launch,
-                        timeout=15).stdout.strip()
-            match = re.fullmatch(re.escape(BUNDLE) + r": ([1-9]\d*)", out)
-            require(match)
-            pid = int(match[1])
-            require(1 < pid <= 2147483647 and pid not in used)
-            used.add(pid)
-            STEP = case[0] + "-" + role + "-barrier"
-            with closing(select.kqueue()) as queue:
-                watch = select.kevent(pid, filter=select.KQ_FILTER_PROC,
-                                      flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
-                                      fflags=select.KQ_NOTE_EXIT)
-                queue.control([watch], 0, 0)
-                limit = min(deadline, time.monotonic() + 15)
-                while not reply.exists():
-                    remaining(limit)
-                    require(not queue.control([], 1, 0.05))
-                remaining(limit)
-                body = bounded(reply, 32768)
-                data = json.loads(body, object_pairs_hook=unique)
-                if set(data) == {"failure", "code"}:
-                    require(data["failure"] in ("platform", "contract") and re.fullmatch(r"-?\d{1,10}", data["code"]))
-                    print(STEP, data["failure"], data["code"], flush=True)
-                    raise Missing()
-                files = sample(directory, case, role)
-                require((DB + "-wal") in files and files[DB + "-wal"][2] > 0)
+
+            def recheck():
+                require(not os.path.lexists(reply))
                 require(bounded(directory / (role + ".plan"), 32768) == raw)
-                result = bind(data, case, role, nonce, launch, pid, digest(raw), store, files, intent)
                 require(bounded(work / (case[0] + role), 32768) == declaration and
                         bounded(work / (case[0] + ".intent"), 32768) == canonical(intent))
-                store = data["store"]
-                observed = sorted((r["key"], r["operation"], r["owner"], r["original"],
-                                   r["size"], r["state"]) for r in data["rows"])
-                print(case[0], role, "barrier", data["stage"], "process", digest(canonical([nonce, pid])),
-                      "store", digest(store.encode()), "rows", canonical(observed).decode(),
-                      "receipts", len(data["tickets"]), "dirty", data["changed"],
-                      "files", digest(canonical(stable(files))), flush=True)
-                if role in ("reader", "audit"):
-                    require(stable(files) == before)
-                STEP = case[0] + "-" + role + "-exit"
-                exit_seconds = terminate(device, pid, queue)
-            require(roots == (identity(docs), identity(directory)))
-            after = sample(directory, case, role)
-            require(stable(after) == stable(files) and bounded(reply, 32768) == body)
-            if role == "seed":
-                pin = directory / ("D01.asset" if case[1] == "external" else DB)
-                held = pin.open("rb")
-                pinned = (os.fstat(held.fileno()).st_dev, os.fstat(held.fileno()).st_ino)
-            require(pinned == (pin.stat().st_dev, pin.stat().st_ino))
-            if case[1] == "external":
-                held.seek(0)
-                require(held.read(100000) == FIX["D01"])
-            if role == "writer":
-                require(after[DB][:2] == before[DB][:2])
-            before = stable(after)
-            previous = role
-            proof = digest(canonical([body.hex(), after, pid, result]))
-            evidence.append(proof)
-            print(case[0], role, data["stage"], "exit-observed", exit_seconds, result, "binding", proof,
-                  "bytes", sum(v[2] for v in files.values()), "protection", canonical(data["protection"]).decode(),
-                  flush=True)
+                require(roots == (identity(docs), identity(directory)))
+                if role == "seed":
+                    require(set(directory.iterdir()) == {directory / (role + ".plan")})
+                else:
+                    require(stable(sample(directory, case, previous, role)) == before)
+
+            recheck()
+            with Gate(docs, roots, case[0], role, nonce, launch, digest(raw),
+                      digest(declaration), min(deadline, q.START + 1170)) as gate:
+                pid = gate.invoke(q.run, device, BUNDLE, used)
+                STEP = case[0] + "-" + role + "-barrier"
+                with closing(select.kqueue()) as queue:
+                    watch = select.kevent(pid, filter=select.KQ_FILTER_PROC,
+                                          flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                                          fflags=select.KQ_NOTE_EXIT)
+                    require(not queue.control([watch], 0, 0))
+                    gate.release(queue, recheck)
+                    while not reply.exists():
+                        gate.live()
+                        require(not queue.control([], 1, 0.01))
+                    body = bounded(reply, 32768)
+                    gate.replied()
+                    data = json.loads(body, object_pairs_hook=unique)
+                    if set(data) == {"failure", "code"}:
+                        require(data["failure"] in ("platform", "contract") and re.fullmatch(r"-?\d{1,10}", data["code"]))
+                        print(STEP, data["failure"], data["code"], flush=True)
+                        raise Missing()
+                    files = sample(directory, case, role)
+                    require((DB + "-wal") in files and files[DB + "-wal"][2] > 0)
+                    require(bounded(directory / (role + ".plan"), 32768) == raw)
+                    result = bind(data, case, role, nonce, launch, pid, digest(raw), store, files, intent)
+                    require(bounded(work / (case[0] + role), 32768) == declaration and
+                            bounded(work / (case[0] + ".intent"), 32768) == canonical(intent))
+                    store = data["store"]
+                    observed = sorted((r["key"], r["operation"], r["owner"], r["original"],
+                                       r["size"], r["state"]) for r in data["rows"])
+                    print(case[0], role, "barrier", data["stage"], "process", digest(canonical([nonce, pid])),
+                          "store", digest(store.encode()), "rows", canonical(observed).decode(),
+                          "receipts", len(data["tickets"]), "dirty", data["changed"],
+                          "files", digest(canonical(stable(files))), flush=True)
+                    if role in ("reader", "audit"):
+                        require(stable(files) == before)
+                    STEP = case[0] + "-" + role + "-exit"
+                    gate.phase_begin("exit")
+                    exit_seconds = terminate(device, pid, queue)
+                    gate.phase_begin("integrity")
+                require(roots == (identity(docs), identity(directory)))
+                after = sample(directory, case, role)
+                require(stable(after) == stable(files) and bounded(reply, 32768) == body)
+                if role == "seed":
+                    pin = directory / ("D01.asset" if case[1] == "external" else DB)
+                    held = pin.open("rb")
+                    pinned = (os.fstat(held.fileno()).st_dev, os.fstat(held.fileno()).st_ino)
+                require(pinned == (pin.stat().st_dev, pin.stat().st_ino))
+                if case[1] == "external":
+                    held.seek(0)
+                    require(held.read(100000) == FIX["D01"])
+                if role == "writer":
+                    require(after[DB][:2] == before[DB][:2])
+                before = stable(after)
+                previous = role
+                proof = digest(canonical([body.hex(), after, pid, result]))
+                gate.finish(proof)
+                evidence.append(proof)
+                print(case[0], role, data["stage"], "exit-observed", exit_seconds, result, "binding", proof,
+                      "bytes", sum(v[2] for v in files.values()), "protection", canonical(data["protection"]).decode(),
+                      flush=True)
         remaining(deadline)
         require(len(evidence) == len(set(evidence)) == 4)
         print(case[0], "observed", case[4], *case[5:], "seconds", round(time.monotonic() - started, 2),
@@ -359,7 +374,7 @@ def compile_swift(*args, timeout):
     result = q.run(*args, timeout=timeout, check=False)
     if result.returncode:
         output = result.stderr + "\n" + result.stdout
-        for source, line, col in re.findall(r"/(Reader|Probe|Writer|Observer)\.swift:(\d{1,5}):(\d{1,4}): error:",
+        for source, line, col in re.findall(r"/(Reader|Probe|Writer|Observer|Launch)\.swift:(\d{1,5}):(\d{1,4}): error:",
                                             output)[:5]:
             print("compiler location", source, line, col)
         q.diagnostic(output)
@@ -382,7 +397,7 @@ def compile_probes(work):
         write_once(app / (name + ".bin"), FIX[name])
     binary = app / "Restart"
     compile_swift(*flags, "-module-name", "Restart",
-          *(str(SOURCE / (name + ".swift")) for name in ("Probe", "Writer", "Reader")),
+          *(str(SOURCE / (name + ".swift")) for name in ("Launch", "Probe", "Writer", "Reader")),
           "-o", str(binary), timeout=150)
     STEP = "binary-check"
     info = dict(CFBundleExecutable="Restart", CFBundleIdentifier=BUNDLE, CFBundleName="Restart",
@@ -459,7 +474,7 @@ def failure_kind(exc):
         kind = "state-mismatch"
     elif isinstance(exc, subprocess.TimeoutExpired):
         kind = "timeout"
-    elif isinstance(exc, Missing):
+    elif isinstance(exc, (Missing, Invalid)):
         kind = "evidence"
     return kind
 
