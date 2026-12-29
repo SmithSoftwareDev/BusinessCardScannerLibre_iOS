@@ -135,9 +135,12 @@ struct Admission {
         let a = ask.components(separatedBy: ".")
         try need(a.count == 4 && a[0] == "ask" && identifier(a[1]) && a[3] == digest(ready))
         guard let end = UInt64(a[2]), String(end) == a[2] else { throw Refusal.invalid }
+        // Sample only after the fresh challenge, on the foreground actor.
+        try need(active() && !Task.isCancelled)
         let now = ticks()
-        try need(now < end && end - now <= 15_000_000_000 && end <= issued + 30_000_000_000)
-        let answer = "proof." + digest(ask + "|" + ready)
+        try need(issued <= now && now < end && end - now <= 15_000_000_000 && end <= issued + 30_000_000_000)
+        let bound = digest(ask + "|" + ready) + "." + String(now)
+        let answer = "proof." + bound + "." + digest(bound)
         try channel.add(answer)
         let permit = try await channel.next(until: end, active: active)
         let p = permit.components(separatedBy: ".")

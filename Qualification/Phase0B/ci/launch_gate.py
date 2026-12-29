@@ -54,6 +54,7 @@ class Gate:
         self.phase, self.state = "setup", "closed"
         self.times = dict.fromkeys(("launch", "ready", "grant", "reply", "exit", "identity"), "-")
         self.start = None
+        self.clock = ("none", "-", "-", "-", "-", "-", "-")
 
     def pin(self, name, parent=None):
         fd = os.open(name, FLAGS, dir_fd=parent)
@@ -161,6 +162,38 @@ class Gate:
         self.process = sha('["' + self.nonce + '",' + str(pid) + ']')
         return pid
 
+    def challenge(self, ready):
+        # A host interval around one response, never a midpoint estimate of skew.
+        ask = f"ask.{fresh()}.{self.end}.{sha(ready)}"
+        challenge = sha(ask)
+        sent = time.monotonic_ns()
+        limit = self.end - self.start
+        self.clock = ("offered", challenge, "-", sent - self.start, "-", "-", limit)
+        self.publish(ask)
+        proof = self.wait()
+        received = time.monotonic_ns()
+        self.state = "closed-invalid"
+
+        def record(status, tick="-"):
+            self.clock = (status, challenge, sha(proof), sent - self.start,
+                          tick, received - self.start, limit)
+
+        record("invalid")
+        pieces = proof.split(".")
+        check(len(pieces) == 4 and pieces[0] == "proof" and pieces[1] == sha(ask + "|" + ready))
+        check(re.fullmatch("[1-9][0-9]{0,19}", pieces[2]) and
+              pieces[3] == sha(pieces[1] + "." + pieces[2]))
+        tick = int(pieces[2])
+        check(tick < (1 << 64) and self.start + self.offset <= sent < received)
+        if received >= self.end:
+            record("expired")
+            raise subprocess.TimeoutExpired("role", 15)
+        if not sent <= tick <= received:
+            record("early" if tick < sent else "late")
+            raise Invalid()
+        record("bounded", tick - self.start)
+        return ask, proof
+
     def release(self, queue, recheck):
         # The caller has just registered NOTE_EXIT on the independently returned PID.
         check(self.phase == "identity" and self.state == "closed")
@@ -176,11 +209,7 @@ class Gate:
         self.read_ready(ready, self.pid)
         self.state = "closed-waiting"
         self.phase_begin("grant")
-        ask = f"ask.{fresh()}.{self.end}.{sha(ready)}"
-        self.publish(ask)
-        proof = self.wait()
-        self.state = "closed-invalid"
-        check(proof == "proof." + sha(ask + "|" + ready))
+        ask, proof = self.challenge(ready)
         recheck()
         permit = "allow." + self.secret + "." + sha("|".join((ready, ask, proof, self.secret)))
         self.publish(permit, release=True)
@@ -222,6 +251,9 @@ class Gate:
             fields = ["Gate17", *self.label, self.process, self.permit, stage, self.state,
                       str(self.offset), *map(str, self.times.values())]
             # Bind the supplemental record to the original exit evidence. No new trial marker.
-            print(*fields, sha("|".join(fields + [self.exit_proof])), flush=True)
+            seal = sha("|".join(fields + [self.exit_proof]))
+            print(*fields, seal, flush=True)
+            timing = ["Clock19", *self.label[:2], seal, *map(str, self.clock)]
+            print(*timing, sha("|".join(timing)), flush=True)
         finally:
             self.stack.close()
