@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Bounded disposable simulator protocol. No authorization or guest selection via arguments."""
-from contextlib import closing
+from contextlib import closing, contextmanager
 from pathlib import Path
 import hashlib
 import json
@@ -9,9 +9,11 @@ import plistlib
 import re
 import select
 import shutil
+import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from tempfile import TemporaryDirectory
@@ -193,26 +195,284 @@ def bind(data, case, role, nonce, launch, pid, binding, store, files, intent):
     return "pending"
 
 
-def exit_witness(pid, event, absent, elapsed):
-    require(type(pid) is int and pid > 1 and type(event) is int and event == pid and absent is True and 0 <= elapsed < 15)
+NS = 1_000_000_000
 
 
-def terminate(device, pid, queue):
-    require(not queue.control([], 1, 0))
-    os.kill(pid, 0)  # Existence only. The sole stop command is scoped to the new guest and bundle.
-    t = time.monotonic()
-    q.run("xcrun", "simctl", "terminate", device, BUNDLE, timeout=10)
-    events = queue.control([], 1, 4)
-    require(len(events) == 1 and events[0].filter == select.KQ_FILTER_PROC and
-            not (events[0].flags & select.KQ_EV_ERROR) and events[0].fflags & select.KQ_NOTE_EXIT)
-    absent = False
+@contextmanager
+def preserving(resource, name):
+    """Do not replace an existing refusal if a context also fails on close."""
+    primary = None
     try:
+        with resource as value:
+            try:
+                yield value
+            except Exception as error:
+                primary = error
+                raise
+    except Exception as error:
+        if primary is not None and primary is not error:
+            print("Secondary22", name, failure_kind(error), flush=True)
+            raise primary from None
+        raise
+
+
+def sole_waiter():
+    # This disposable host has one thread and no signal-based child reaper.
+    return (threading.current_thread() is threading.main_thread() and
+            threading.active_count() == 1 and signal.getsignal(signal.SIGCHLD) == signal.SIG_DFL)
+
+
+def establish_waiter():
+    # SIG_DFL alone does not expose SA_NOCLDWAIT. Reinstall the default in
+    # this host only, before creating any children. Never adopt another reaper.
+    require(sole_waiter())
+    require(signal.signal(signal.SIGCHLD, signal.SIG_DFL) == signal.SIG_DFL)
+
+
+def wait_slice(deadline):
+    left = deadline - time.monotonic_ns()
+    if left > 0:
+        try:
+            select.select([], [], [], min(left, 10_000_000) / NS)
+        except InterruptedError:
+            pass  # Recheck the same absolute cutoff.
+
+
+class StopTool:
+    """Own only this direct child. No Popen cache, implicit reaper or wait-any."""
+    def __init__(self, device, target):
+        argv = ("/usr/bin/xcrun", "simctl", "terminate", device, BUNDLE)
+        actions = [(os.POSIX_SPAWN_OPEN, fd, os.devnull,
+                    os.O_RDONLY if fd == 0 else os.O_WRONLY, 0) for fd in range(3)]
+        child = os.posix_spawn(argv[0], argv, os.environ, file_actions=actions)
+        if type(child) is not int or not 1 < child <= 2147483647 or child == target:
+            raise OSError("Unbound command")
+        self.child = child
+
+    def collect(self):
+        # Lose the right to signal on any unexpected result, including ECHILD.
+        child, self.child = self.child, None
+        if child is None or not sole_waiter():
+            raise OSError("No exclusive waiter")
+        try:
+            pair = os.waitpid(child, os.WNOHANG)
+        except InterruptedError:
+            self.child = child
+            raise
+        if type(pair) is not tuple or len(pair) != 2 or not all(type(v) is int for v in pair):
+            raise OSError("Unusable wait result")
+        if pair == (0, 0):
+            self.child = child
+            return None
+        got, status = pair
+        if (got != child or not 0 <= status <= 0xffff or
+                not (os.WIFEXITED(status) or os.WIFSIGNALED(status))):
+            raise OSError("Unbound exit status")
+        return status
+
+    def dispose(self, limit):
+        # An exact pending wait, default disposition and no other waiter keep
+        # this child (or its zombie) pinned. Never signal after losing the claim.
+        result = "clean"
+        try:
+            while True:
+                try:
+                    if self.collect() is not None:
+                        return result
+                    break
+                except InterruptedError:
+                    if time.monotonic_ns() >= limit:
+                        return "reap-error"
+            try:
+                os.kill(self.child, signal.SIGKILL)
+            except OSError:
+                result = "kill-error"
+            while True:
+                try:
+                    if self.collect() is not None:
+                        return result
+                except InterruptedError:
+                    pass
+                if time.monotonic_ns() >= limit:
+                    break
+                wait_slice(limit)
+        except OSError:
+            pass
+        return "reap-error" if result == "clean" else "kill-reap-error"
+
+
+def terminate(device, pid, queue, gate):
+    """One command, one existing watch, one owner. Times are host observations."""
+    require(type(pid) is int and 1 < pid <= 2147483647 and gate.pid == pid and
+            gate.queue is queue and gate.phase == "exit" and gate.state == "issued-unknown")
+    required_flags = select.KQ_EV_ONESHOT | select.KQ_EV_CLEAR | select.KQ_EV_EOF
+    valid_flags = required_flags | select.KQ_EV_ADD | select.KQ_EV_ENABLE
+    start = time.monotonic_ns()
+    limit = min(start + 15 * NS, gate.deadline)
+    command, watch, absence, cleanup = "none", "none", "none", "clean"
+    armed = response = noticed = checked = None
+    first, failure = "none", None
+    proc = None
+
+    def refuse(reason, error=None):
+        nonlocal first, failure
+        if failure is None:
+            first, failure = reason, error if error is not None else Missing()
+
+    def check_live():
+        # A queued event or missing target on either side of spawn is ambiguous.
+        if not sole_waiter():
+            raise OSError("No exclusive waiter")
         os.kill(pid, 0)
-    except ProcessLookupError:
-        absent = True
-    elapsed = time.monotonic() - t
-    exit_witness(pid, events[0].ident, absent, elapsed)
-    return round(elapsed, 4)
+        require(queue.control([], 2, 0) == [])
+
+    try:
+        try:
+            check_live()
+        except Exception as error:
+            watch = "early" if isinstance(error, (Missing, ProcessLookupError)) else "error"
+            refuse("preflight")
+        if not failure:
+            start = time.monotonic_ns()
+            stop = min(start + 10 * NS, limit)
+            if start >= stop:
+                refuse("budget", subprocess.TimeoutExpired("exit", 15))
+        if not failure:
+            try:
+                proc = StopTool(device, pid)
+                command = "pending"
+            except OSError as error:
+                command = "spawn-error"
+                refuse("spawn", error)
+        if proc is not None:
+            try:
+                check_live()
+                armed = time.monotonic_ns()
+            except Exception as error:
+                watch = "early" if isinstance(error, (Missing, ProcessLookupError)) else "error"
+                refuse("preflight")
+
+        # Retain the first failure. Still account for an in-flight command after
+        # a watch fault. A wait on the kernel queue ends immediately on delivery.
+        while command == "pending" or (command == "ok" and not failure and noticed is None):
+            if command == "pending":
+                try:
+                    if time.monotonic_ns() >= stop:
+                        command = "timeout"
+                        refuse("timeout", subprocess.TimeoutExpired("terminate", 10))
+                        break
+                    status = proc.collect()
+                except InterruptedError:
+                    status = None
+                except OSError as error:
+                    command = "poll-error"
+                    refuse("poll", error)
+                    break
+                now = time.monotonic_ns()
+                if status is not None:
+                    response = now
+                    if now >= stop:
+                        command = "late"
+                        refuse("late", subprocess.TimeoutExpired("terminate", 10))
+                    elif not os.WIFEXITED(status) or os.WEXITSTATUS(status) != 0 or status != 0:
+                        command = "failed"
+                        refuse("command", q.Capability("Termination command failed"))
+                    else:
+                        command = "ok"
+                elif now >= stop:
+                    command = "timeout"
+                    refuse("timeout", subprocess.TimeoutExpired("terminate", 10))
+            if failure or noticed is not None:
+                if command == "pending":
+                    try:
+                        wait_slice(stop)
+                    except OSError as error:
+                        command = "poll-error"
+                        refuse("poll", error)
+                        break
+                continue
+
+            until = stop if response is None else min(limit, response + 4 * NS)
+            left = until - time.monotonic_ns()
+            if left <= 0:
+                if response is None:
+                    continue
+                watch = "missing"
+                refuse("missing")
+                break
+            # Same 10 ms command-status sampling bound as the admission loop.
+            # Never extend either absolute deadline on wakeup.
+            seconds = min(left, 10_000_000) / NS if response is None else left / NS
+            try:
+                events = queue.control([], 2, seconds)
+                if events == []:
+                    continue
+                noticed = time.monotonic_ns()
+                event = events[0]
+                if len(events) != 1 or queue.control([], 2, 0) != []:
+                    watch = "duplicate"
+                elif (type(event.ident) is not int or event.ident != pid or
+                      type(event.filter) is not int or event.filter != select.KQ_FILTER_PROC or
+                      type(event.flags) is not int or not 0 <= event.flags <= 0xffff or
+                      event.flags & required_flags != required_flags or
+                      event.flags & (select.KQ_EV_ERROR | ~valid_flags) or
+                      type(event.fflags) is not int or
+                      event.fflags != select.KQ_NOTE_EXIT):
+                    watch = "invalid"
+                elif noticed <= armed:
+                    watch = "early"
+                elif noticed >= until:
+                    watch = "late"
+                else:
+                    watch = "seen"
+                if watch != "seen":
+                    refuse("watch")
+            except Exception:
+                watch = "error"
+                refuse("watch")
+
+        if watch == "seen":
+            try:
+                if queue.control([], 2, 0) != []:
+                    watch = "duplicate"
+                    refuse("watch")
+            except Exception:
+                watch = "error"
+                refuse("watch")
+            try:
+                os.kill(pid, 0)
+                absence = "present"
+                refuse("absence")
+            except ProcessLookupError:
+                absence = "absent"
+            except OSError:
+                absence = "error"
+                refuse("absence")
+            checked = time.monotonic_ns()
+    finally:
+        if proc is not None and proc.child is not None:
+            cleanup = proc.dispose(limit)
+            if cleanup != "clean":
+                refuse("cleanup")
+        end = time.monotonic_ns()
+        if first == "none" and (armed is None or response is None or noticed is None or
+                                checked is None or not start < armed < min(response, noticed) or
+                                response == noticed or not max(response, noticed) <= checked <= end):
+            refuse("order")
+        if end >= limit or round((end - start) / NS, 4) >= 15:
+            refuse("budget", subprocess.TimeoutExpired("exit", 15))
+        ticks = [armed, response, noticed, checked, end, limit]
+        times = ["-" if t is None else str(max(0, t - start)) for t in ticks]
+        case, role, declaration = gate.label
+        fields = ["Exit22", case, role, command, watch, absence, cleanup, first, *times]
+        binding = digest("|".join(fields + [declaration, gate.process, gate.permit]).encode("ascii"))
+        print(*fields, binding, flush=True)
+    if failure is not None:
+        raise failure
+    require((command, watch, absence, cleanup) == ("ok", "seen", "absent", "clean"))
+    require(start < armed < min(response, noticed) and response < stop and
+            noticed < response + 4 * NS and max(response, noticed) <= checked <= end < limit)
+    return round((end - start) / NS, 4)
 
 
 def measured(name, command, *args, **options):
@@ -301,11 +561,12 @@ def trial(device, work, docs, case, used):
                     require(stable(sample(directory, case, previous, role)) == before)
 
             recheck()
-            with Gate(docs, roots, case[0], role, nonce, launch, digest(raw),
-                      digest(declaration), min(deadline, q.START + 1170)) as gate:
+            admission = Gate(docs, roots, case[0], role, nonce, launch, digest(raw),
+                             digest(declaration), min(deadline, q.START + 1170))
+            with preserving(admission, "gate") as gate:
                 pid = gate.invoke(q.run, device, BUNDLE, used)
                 STEP = case[0] + "-" + role + "-barrier"
-                with closing(select.kqueue()) as queue:
+                with preserving(closing(select.kqueue()), "watch") as queue:
                     watch = select.kevent(pid, filter=select.KQ_FILTER_PROC,
                                           flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
                                           fflags=select.KQ_NOTE_EXIT)
@@ -338,8 +599,9 @@ def trial(device, work, docs, case, used):
                         require(stable(files) == before)
                     STEP = case[0] + "-" + role + "-exit"
                     gate.phase_begin("exit")
-                    exit_seconds = terminate(device, pid, queue)
+                    exit_seconds = terminate(device, pid, queue, gate)
                     gate.phase_begin("integrity")
+                    require(0 < gate.times["exit"] < 15 * NS)
                 require(roots == (identity(docs), identity(directory)))
                 after = sample(directory, case, role)
                 require(stable(after) == stable(files) and bounded(reply, 32768) == body)
@@ -367,7 +629,13 @@ def trial(device, work, docs, case, used):
               flush=True)
     finally:
         if held:
-            held.close()
+            pending = sys.exc_info()[1]
+            try:
+                held.close()
+            except Exception as error:
+                if pending is None:
+                    raise
+                print("Secondary22", "pin", failure_kind(error), flush=True)
 
 
 def compile_swift(*args, timeout):
@@ -429,13 +697,14 @@ def main():
     require(sys.platform == "darwin" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and
             os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
             and sys.version_info >= (3, 10) and Path.cwd() == ROOT)
+    establish_waiter()
     os.umask(0o077)
     sdk = q.inventory(restart26=True)
-    with TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]) as dest:
+    with preserving(TemporaryDirectory(dir=os.environ["RUNNER_TEMP"]), "scratch") as dest:
         work = Path(dest)
         app = compile_probes(work)
         STEP = "guest"
-        with q.fresh_simulator(sdk) as (device, _):
+        with preserving(q.fresh_simulator(sdk), "guest-delete") as (device, _):
             pending = None
             try:
                 STEP = "initial-documents"
@@ -458,9 +727,9 @@ def main():
                         pending = STEP, failure
                 # Attribute a failure leaving the guest context to deletion, even after an earlier fault.
                 STEP = "guest-delete"
-        if pending is not None:
-            STEP, problem = pending
-            raise problem
+            if pending is not None:
+                STEP, problem = pending
+                raise problem
     print("Disposable storage experiment complete. 11 rows. No full-case credit.")
 
 
