@@ -3,7 +3,7 @@ name: Phase 0B simulator qualification
 on:
   push:
     branches:
-      - qualification/phase-0b-ios26-v24
+      - qualification/phase-0b-ios26-v29
 
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
       github.repository_id == '1512076639' &&
       github.repository_owner_id == '371015829' &&
       github.event.repository.visibility == 'public' &&
-      github.ref == 'refs/heads/qualification/phase-0b-ios26-v24' &&
+      github.ref == 'refs/heads/qualification/phase-0b-ios26-v29' &&
       github.run_attempt == '1' &&
       github.event_name == 'push' &&
       toJSON(github.event.created) == 'true' && toJSON(github.event.deleted) == 'false' &&
@@ -41,12 +41,12 @@ jobs:
           test "$RUNNER_ENVIRONMENT" = github-hosted
           test "$RUNNER_OS" = macOS
           test "$RUNNER_ARCH" = ARM64
-          test "$GITHUB_REF" = refs/heads/qualification/phase-0b-ios26-v24
+          test "$GITHUB_REF" = refs/heads/qualification/phase-0b-ios26-v29
           test "$GITHUB_RUN_ATTEMPT" = 1
           export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
           test -x "$DEVELOPER_DIR/usr/bin/xcodebuild"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git show -s --format=%P HEAD)" = 3d3ea42b94d37e505462f816b94da7393644bdad
+          test "$(git show -s --format=%P HEAD)" = 046e47bebcecf909871f3ea81c28bd7133f28c7b
           changes=$(git status --porcelain --untracked-files=all --ignored)
           test -z "$changes"
           git show -s --format='Clean commit %H tree %T' HEAD
